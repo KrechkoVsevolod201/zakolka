@@ -1,0 +1,3 @@
+# Зависимость: официальный драйвер GC9A01 на esp_lcd
+dependencies:
+  espressif/esp_lcd_gc9a01: "^2.0.0"

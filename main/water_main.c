@@ -1,0 +1,358 @@
+/*
+ * Заколка с «водой» — вода v2: полуплоскость + пружина + 1D-волны.
+ * (docs/Zakolka_shema_i_plan_v2.md, §4.1)
+ *
+ * Экран круглый GC9A01 240x240, вид сбоку: «стакан» с водой.
+ * Пиксель — вода, если s > h(t): s = (x-cx)*nx + (y-cy)*ny — расстояние
+ * вглубь, t — координата вдоль поверхности, h — волна (zk_water).
+ */
+
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_heap_caps.h"
+
+#include "zk_display.h"
+#include "zk_mpu6050.h"
+#include "zk_water.h"
+
+static const char *TAG = "zakolka";
+
+/* Пины — docs/Zakolka_shema_i_plan_v2.md, таблицы 2.1 и 2.2 */
+#define PIN_LCD_SCLK   18
+#define PIN_LCD_MOSI   23
+#define PIN_LCD_CS     5
+#define PIN_LCD_DC     16
+#define PIN_LCD_RST    4
+#define PIN_LCD_BL     15
+#define PIN_I2C_SDA    21
+#define PIN_I2C_SCL    22
+
+#define SPI_HZ         (20 * 1000 * 1000)   /* снижено с 40 МГц: провода-перемычки */
+#define CHUNK_LINES    40
+#define N_CHUNKS       (ZK_LCD_H / CHUNK_LINES)
+#define MAX_BAND_ROWS  96                   /* максимум строк «грязной полосы» */
+#define BAND_MARGIN    6                    /* запас по краям полосы, px */
+
+/* Перенос осей MPU на экранные. Если вода наклоняется «не туда» —
+ * поправить знаки здесь по факту монтажа. */
+#define MAP_X(ax, ay)  (ax)
+#define MAP_Y(ax, ay)  (ay)
+
+#define RGB565(r, g, b) ((uint16_t)((((r) >> 3) << 11) | (((g) >> 2) << 5) | ((b) >> 3)))
+
+#define AIR_COLOR      RGB565(0, 0, 0)       /* монохром: пустота — чёрное */
+#define PAL_MAX        48                    /* глубина, px, до «дна» палитры */
+/* Монохром: вода сплошь белая, градиента нет — грязную полосу не нужно
+ * расширять в сторону воды. Вернуть PAL_MAX, если вернётся градиент. */
+#define GRAD_EXT       0
+
+static uint16_t *s_chunk[2];                  /* два DMA-буфера: 0 и 1 */
+static uint16_t *s_band;                      /* DMA-буфер «грязной полосы» */
+static uint16_t s_pal[PAL_MAX];                 /* палитра воды по глубине */
+static int16_t s_hs[2 * ZK_WAVE_TMAX + 1];      /* поверхность h(t), px, t=-170..170 */
+static char s_mode = '?';                        /* R/C/F: полоса-строки/столбцы/весь кадр */
+
+/* Палитра: монохром — вода сплошь белая. Механизм палитры оставлен:
+ * чтобы вернуть градиент глубины, раскомментировать строки ниже. */
+static void build_palette(void)
+{
+    for (int i = 0; i < PAL_MAX; i++) {
+        s_pal[i] = RGB565(255, 255, 255);
+        /* int t = i * 100 / (PAL_MAX - 1);
+         * int r = 200 + (8   - 200) * t / 100;
+         * int g = 235 + (50  - 235) * t / 100;
+         * int b = 255 + (150 - 255) * t / 100;
+         * s_pal[i] = RGB565(r, g, b); */
+    }
+}
+
+/* Таблица поверхности h(t) с пиксельным шагом по t (интерполяция волны).
+ * Строится раз за кадр: 341 точка, дальше рендер только смотрит в таблицу. */
+static void build_surface(const zk_water_t *w)
+{
+    for (int k = 0; k <= 2 * ZK_WAVE_TMAX; k++) {
+        /* позиция в клетках волны, 8.8 */
+        int u = k * (ZK_WAVE_N - 1) * 256 / (2 * ZK_WAVE_TMAX);
+        int i = u >> 8;
+        if (i > ZK_WAVE_N - 2) i = ZK_WAVE_N - 2;
+        int frac = u & 255;
+        float hv = w->h[i] + (w->h[i + 1] - w->h[i]) * frac / 256.0f;
+        s_hs[k] = (int16_t)lrintf(hv);
+    }
+}
+
+/* Рендер произвольного окна: вода при s > h(t) (fixed point 8.8).
+ * s и t линейны по x — считаем инкрементально, на пиксель 2 умножения. */
+static void render_window(uint16_t *dst, int x0, int y0, int w, int h,
+                           int nx_i, int ny_i)
+{
+    for (int py = y0; py < y0 + h; py++) {
+        int s_row = (py - 119) * ny_i;
+        int t_row = (py - 119) * nx_i;
+        uint16_t *line = dst + (size_t)(py - y0) * w;
+        for (int px = x0; px < x0 + w; px++) {
+            int s = (((px - 119) * nx_i) + s_row) >> 8;
+            int t = ((-(px - 119) * ny_i) + t_row) >> 8;
+            int ti = t + ZK_WAVE_TMAX;
+            if (ti < 0) ti = 0;
+            if (ti > 2 * ZK_WAVE_TMAX) ti = 2 * ZK_WAVE_TMAX;
+            int surf = s_hs[ti];
+            if (s <= surf) {
+                line[px - x0] = AIR_COLOR;
+            } else {
+                int idx = s - surf - 1;
+                if (idx >= PAL_MAX) idx = PAL_MAX - 1;
+                line[px - x0] = s_pal[idx];
+            }
+        }
+    }
+}
+
+/* ---------- Отправка только изменившихся строк (§4.2 ревизии 2) ---------- */
+
+/* Горизонтальная полоса (граница воды почти горизонтальна, |ny| >= |nx|).
+ * Меняются строки между старой и новой границей (+ волны). GRAD_EXT
+ * расширяет полосу в сторону воды, если есть градиент глубины (монохром: 0). */
+static int water_row_band(const zk_water_t *a, const zk_water_t *b,
+                          int *lo_out, int *hi_out)
+{
+    float ymin = ZK_LCD_H, ymax = 0;
+    for (int x = 0; x < ZK_LCD_W; x++) {
+        float ya = 119.5f - a->nx * (x - 119) / a->ny;   /* |ny|>=0.707 — деление безопасно */
+        float yb = 119.5f - b->nx * (x - 119) / b->ny;
+        if (ya < ymin) ymin = ya;
+        if (ya > ymax) ymax = ya;
+        if (yb < ymin) ymin = yb;
+        if (yb > ymax) ymax = yb;
+    }
+    int lo = (int)floorf(ymin) - BAND_MARGIN;
+    int hi = (int)ceilf(ymax) + BAND_MARGIN;
+    /* Волны отклоняют поверхность от базовой линии на |h| <= hmax
+     * (s — расстояние, |n|=1), по y это hmax/|ny| <= 1.414*hmax */
+    int wave_ext = (int)ceilf(fmaxf(a->hmax, b->hmax) * 1.42f);
+    lo -= wave_ext;
+    hi += wave_ext;
+    if (a->ny > 0 || b->ny > 0) hi += GRAD_EXT;        /* градиент уходит вниз */
+    if (a->ny < 0 || b->ny < 0) lo -= GRAD_EXT;         /* ...или вверх (вверх ногами) */
+    if (lo < 0) lo = 0;
+    if (hi > ZK_LCD_H - 1) hi = ZK_LCD_H - 1;
+    *lo_out = lo;
+    *hi_out = hi;
+    return hi - lo + 1;
+}
+
+/* Вертикальная полоса (граница почти вертикальна, |nx| > |ny|) — зеркало
+ * горизонтального случая: меняем узкий столбец на всю высоту. */
+static int water_col_band(const zk_water_t *a, const zk_water_t *b,
+                          int *lo_out, int *hi_out)
+{
+    float xmin = ZK_LCD_W, xmax = 0;
+    for (int y = 0; y < ZK_LCD_H; y++) {
+        float xa = 119.5f - a->ny * (y - 119) / a->nx;  /* |nx|>0.707 — безопасно */
+        float xb = 119.5f - b->ny * (y - 119) / b->nx;
+        if (xa < xmin) xmin = xa;
+        if (xa > xmax) xmax = xa;
+        if (xb < xmin) xmin = xb;
+        if (xb > xmax) xmax = xb;
+    }
+    int lo = (int)floorf(xmin) - BAND_MARGIN;
+    int hi = (int)ceilf(xmax) + BAND_MARGIN;
+    int wave_ext = (int)ceilf(fmaxf(a->hmax, b->hmax) * 1.42f);  /* волны, см. row_band */
+    lo -= wave_ext;
+    hi += wave_ext;
+    if (a->nx > 0 || b->nx > 0) hi += GRAD_EXT;        /* вода справа от границы */
+    if (a->nx < 0 || b->nx < 0) lo -= GRAD_EXT;         /* ...или слева */
+    if (lo < 0) lo = 0;
+    if (hi > ZK_LCD_W - 1) hi = ZK_LCD_W - 1;
+    *lo_out = lo;
+    *hi_out = hi;
+    return hi - lo + 1;
+}
+
+/* ---------- Самотест дисплея ---------- */
+
+static void fill_chunk(uint16_t *buf, uint16_t color)
+{
+    for (int i = 0; i < ZK_LCD_W * CHUNK_LINES; i++) buf[i] = color;
+}
+
+static void bars_chunk(uint16_t *buf, int y0)
+{
+    for (int py = 0; py < CHUNK_LINES; py++) {
+        uint16_t c = (((y0 + py) / 20) & 1) ? RGB565(240, 240, 240) : RGB565(0, 0, 0);
+        uint16_t *line = buf + (size_t)py * ZK_LCD_W;
+        for (int px = 0; px < ZK_LCD_W; px++) line[px] = c;
+    }
+}
+
+/* Красный -> зелёный -> синий -> белый -> полосы. По логу видно этап,
+ * по экрану — что именно битое. Если КРАСНЫЙ показывается как ГОЛУБОЙ
+ * (а белый как чёрный) — неверная инверсия, отключим .invert. */
+static void display_selftest(uint16_t *buf)
+{
+    static const struct { uint16_t color; const char *name; } fills[] = {
+        { RGB565(255, 0,   0),   "КРАСНЫЙ (голубой = инверсия!)" },
+        { RGB565(0,   255, 0),   "ЗЕЛЁНЫЙ (пурпурный = инверсия)" },
+        { RGB565(0,   0,   255), "СИНИЙ (жёлтый = инверсия)" },
+        { RGB565(255, 255, 255), "БЕЛЫЙ (чёрный = инверсия)" },
+    };
+    for (int f = 0; f < 4; f++) {
+        ESP_LOGI(TAG, "ТЕСТ %d/5: весь экран %s", f + 1, fills[f].name);
+        fill_chunk(buf, fills[f].color);
+        for (int c = 0; c < N_CHUNKS; c++) {
+            zk_display_push_lines(c * CHUNK_LINES, CHUNK_LINES, buf);
+        }
+        vTaskDelay(pdMS_TO_TICKS(900));
+    }
+    ESP_LOGI(TAG, "ТЕСТ 5/5: горизонтальные полосы 20px чёрный/белый");
+    for (int c = 0; c < N_CHUNKS; c++) {
+        bars_chunk(buf, c * CHUNK_LINES);
+        zk_display_push_lines(c * CHUNK_LINES, CHUNK_LINES, buf);
+    }
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    ESP_LOGI(TAG, "Самотест завершён, запускаю воду");
+}
+
+void app_main(void)
+{
+    ESP_LOGI(TAG, "Заколка с водой: старт (v2, полуплоскость+пружина+волны)");
+
+    build_palette();
+
+    /* --- Дисплей --- */
+    const zk_display_cfg_t disp_cfg = {
+        .pin_sclk = PIN_LCD_SCLK,
+        .pin_mosi = PIN_LCD_MOSI,
+        .pin_cs   = PIN_LCD_CS,
+        .pin_dc   = PIN_LCD_DC,
+        .pin_rst  = PIN_LCD_RST,
+        .pin_bl   = PIN_LCD_BL,
+        .spi_hz   = SPI_HZ,
+        .invert   = true,      /* типовой GC9A01 IPS — инверсия нужна */
+    };
+    esp_err_t err = zk_display_init(&disp_cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Дисплей не поднялся: %s", esp_err_to_name(err));
+    }
+    zk_display_set_backlight(0.9f);
+
+    /* --- Буферы чанков и полосы (DMA) --- */
+    for (int i = 0; i < 2; i++) {
+        s_chunk[i] = heap_caps_malloc(ZK_LCD_W * CHUNK_LINES * sizeof(uint16_t),
+                                      MALLOC_CAP_DMA);
+        if (!s_chunk[i]) {
+            ESP_LOGE(TAG, "Нет памяти под буфер %d", i);
+        }
+    }
+    s_band = heap_caps_malloc(ZK_LCD_W * MAX_BAND_ROWS * sizeof(uint16_t),
+                              MALLOC_CAP_DMA);
+    if (!s_band) {
+        ESP_LOGW(TAG, "Нет памяти под полосу — работаю полными кадрами");
+    }
+
+    /* --- Самотест дисплея (до сенсора, ~5 секунд) --- */
+    if (err == ESP_OK && s_chunk[0]) {
+        display_selftest(s_chunk[0]);
+    }
+
+    /* --- MPU-6050 --- */
+    int mpu_err = zk_mpu_init(PIN_I2C_SDA, PIN_I2C_SCL);
+    if (mpu_err != 0) {
+        ESP_LOGE(TAG, "MPU-6050 НЕ ОТВЕТИЛ (err=%d): проверь провода 21/22 и питание. "
+                 "Работаю без сенсора.", mpu_err);
+    } else {
+        ESP_LOGI(TAG, "MPU-6050 OK (0x68), DLPF 44 Гц, ±2g, 200 Гц");
+    }
+
+    /* --- Вода --- */
+    /* static: структура ~1 КБ (массивы волн), на стеке main не помещается */
+    static zk_water_t water;
+    zk_water_reset(&water);   /* n = (0, 1): вода снизу, уровень по центру */
+
+    float last_ax = 0, last_ay = 0, last_az = 1.0f;
+    int i2c_errors = 0;
+    int64_t next_i2c_try = 0;      /* троттлинг попыток, чтобы не заваливать лог */
+    bool first_frame = true;       /* первый кадр воды — целиком (после самотеста) */
+    int frames = 0;
+    int64_t now = esp_timer_get_time();
+    int64_t last_t = now;
+    int64_t last_log = now;
+
+    while (1) {
+        /* 1. Читаем акселерометр (при ошибке держим прошлое значение;
+         *    повторяем не чаще раза в 500 мс, чтобы не мешать рендеру) */
+        float ax, ay, az;
+        bool got = false;
+        if (now >= next_i2c_try) {
+            got = zk_mpu_read_accel_g(&ax, &ay, &az);
+            if (got) {
+                last_ax = ax; last_ay = ay; last_az = az;
+            } else {
+                i2c_errors++;
+                next_i2c_try = esp_timer_get_time() + 500000;
+            }
+        }
+
+        /* 2. Пружина воды догоняет проекцию гравитации (шаги по 5 мс) */
+        now = esp_timer_get_time();
+        float dt = (float)(now - last_t) / 1000000.0f;
+        last_t = now;
+        if (dt > 0.1f) dt = 0.1f;                 /* после лагов не пугаем пружину */
+        static zk_water_t prev;   /* static: ~1 КБ, см. объявление water */
+        prev = water;
+        zk_water_step(&water, MAP_X(last_ax, last_ay), MAP_Y(last_ax, last_ay), dt);
+        build_surface(&water);
+
+        /* 3. Рендер: грязная полоса (строки или столбцы), иначе полный кадр */
+        int nx_i = (int)(water.nx * 256.0f);
+        int ny_i = (int)(water.ny * 256.0f);
+        bool sent = false;
+        int lo = 0, hi = 0, span = 0;
+        if (!first_frame && s_band) {
+            if (fabsf(water.ny) >= fabsf(water.nx)) {    /* граница горизонтальнее */
+                span = water_row_band(&prev, &water, &lo, &hi);
+                if (span > 0 && span <= MAX_BAND_ROWS) {
+                    render_window(s_band, 0, lo, ZK_LCD_W, span, nx_i, ny_i);
+                    zk_display_push_window(0, lo, ZK_LCD_W, span, s_band);
+                    s_mode = 'R';
+                    sent = true;
+                }
+            } else {                                    /* граница вертикальнее */
+                span = water_col_band(&prev, &water, &lo, &hi);
+                if (span > 0 && span <= MAX_BAND_ROWS) {
+                    render_window(s_band, lo, 0, span, ZK_LCD_H, nx_i, ny_i);
+                    zk_display_push_window(lo, 0, span, ZK_LCD_H, s_band);
+                    s_mode = 'C';
+                    sent = true;
+                }
+            }
+        }
+        if (!sent) {                                    /* откат: полный кадр */
+            s_mode = 'F';
+            for (int c = 0; c < N_CHUNKS; c++) {
+                int y0 = c * CHUNK_LINES;
+                render_window(s_chunk[c & 1], 0, y0, ZK_LCD_W, CHUNK_LINES, nx_i, ny_i);
+                zk_display_push_lines(y0, CHUNK_LINES, s_chunk[c & 1]);
+            }
+        }
+        first_frame = false;
+        frames++;
+
+        /* 4. Журнал: FPS + состояние (видно в idf.py monitor) */
+        if (now - last_log >= 2000000) {
+            float fps = frames * 1000000.0f / (float)(now - last_log);
+            ESP_LOGI(TAG, "fps=%.1f [%c]  ax=%.2f ay=%.2f az=%.2f  n=(%.2f, %.2f)  hmax=%.1f  i2c_err=%d",
+                     fps, s_mode, last_ax, last_ay, last_az, water.nx, water.ny, water.hmax, i2c_errors);
+            frames = 0;
+            last_log = now;
+        }
+
+        vTaskDelay(1);   /* уступаем такт, кормим idle/watchdog */
+    }
+}

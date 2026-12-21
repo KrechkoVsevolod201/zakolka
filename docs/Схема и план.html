@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Заколка с «водой» — документация проекта</title>
+<style>
+  :root {
+    --ink:#1e2430; --muted:#6b7280; --accent:#0e7490; --accent2:#0891b2;
+    --paper:#f8fafc; --card:#ffffff; --line:#e2e8f0;
+    --red:#c0392b; --green:#16803c; --warn-bg:#fff7ed; --warn-line:#fdba74;
+    --ok-bg:#f0fdf4; --ok-line:#86efac; --chip:#eef6f9;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.65 "Segoe UI", system-ui, sans-serif; color:var(--ink);
+         background:var(--paper); }
+  .page { max-width:960px; margin:0 auto; padding:32px 24px 80px; }
+
+  header.hero { border-bottom:3px solid var(--accent); padding-bottom:20px; margin-bottom:28px; }
+  .hero h1 { margin:0 0 6px; font-size:30px; letter-spacing:-.5px; }
+  .hero p.sub { margin:0; color:var(--muted); }
+  .meta { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+  .meta span { background:var(--chip); border:1px solid #d3e6ec; color:var(--accent);
+               border-radius:999px; padding:3px 12px; font-size:12.5px; }
+
+  nav.toc { background:var(--card); border:1px solid var(--line); border-radius:12px;
+            padding:14px 18px; margin-bottom:28px; }
+  nav.toc b { display:block; margin-bottom:6px; font-size:13px; text-transform:uppercase;
+              letter-spacing:.08em; color:var(--muted); }
+  nav.toc a { margin-right:14px; text-decoration:none; color:var(--accent); font-size:14px; }
+  nav.toc a:hover { text-decoration:underline; }
+
+  h2 { font-size:21px; margin:40px 0 12px; padding-top:8px; border-top:1px solid var(--line);
+       scroll-margin-top:16px; }
+  h3 { font-size:16.5px; margin:24px 0 8px; }
+
+  table { border-collapse:collapse; width:100%; margin:12px 0 18px; background:var(--card);
+          font-size:14px; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { background:#f1f5f9; font-size:12.5px; text-transform:uppercase; letter-spacing:.05em;
+       color:#475569; }
+  tr:last-child td { border-bottom:none; }
+  code { background:#eef2f7; border:1px solid #dfe6ee; border-radius:5px;
+         padding:1px 6px; font:13px/1.5 Consolas, monospace; color:#0f3b52; }
+  .cmd { background:#0f172a; color:#e2e8f0; border-radius:10px; padding:12px 16px;
+         font:13px/1.7 Consolas, monospace; overflow-x:auto; margin:10px 0 16px; }
+  .cmd .c { color:#7dd3fc; } .cmd .p { color:#94a3b8; }
+
+  .callout { border-radius:12px; padding:14px 18px; margin:16px 0; }
+  .callout.warn { background:var(--warn-bg); border:1px solid var(--warn-line); }
+  .callout.warn b:first-child { color:var(--red); }
+  .callout.ok { background:var(--ok-bg); border:1px solid var(--ok-line); }
+  .callout.info { background:#eff6ff; border:1px solid #bfdbfe; }
+
+  .figure { background:var(--card); border:1px solid var(--line); border-radius:14px;
+            padding:18px; margin:18px 0; }
+  .figure svg { display:block; width:100%; height:auto; }
+  .figure .caption { text-align:center; color:var(--muted); font-size:13px; margin-top:10px; }
+
+  .stage { display:flex; gap:14px; background:var(--card); border:1px solid var(--line);
+           border-radius:12px; padding:14px 16px; margin:10px 0; }
+  .stage .num { flex:0 0 40px; height:40px; border-radius:10px; background:var(--accent);
+                color:#fff; display:flex; align-items:center; justify-content:center;
+                font-size:18px; font-weight:600; }
+  .stage h4 { margin:2px 0 4px; font-size:15.5px; }
+  .stage p { margin:2px 0; font-size:14px; color:#334155; }
+  .stage .check { font-size:13.5px; color:var(--green); }
+  .stage .eta { font-size:12.5px; color:var(--muted); }
+
+  .legend { display:flex; flex-wrap:wrap; gap:14px; justify-content:center;
+            font-size:13px; color:#334155; margin-top:8px; }
+  .legend i { display:inline-block; width:22px; height:4px; border-radius:2px;
+              margin-right:6px; vertical-align:middle; }
+  footer { margin-top:56px; padding-top:16px; border-top:1px solid var(--line);
+           color:var(--muted); font-size:13px; }
+  @media print { body { background:#fff; } .page { max-width:100%; } }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="hero">
+  <h1>🌊 Заколка с «водой»</h1>
+  <p class="sub">Схема сборки и план разработки ПО — круглый дисплей GC9A01, бултыхающаяся вода по данным MPU-6050</p>
+  <div class="meta">
+    <span>Проект: D:\Zakolka</span>
+    <span>ESP32-WROOM-32 DevKit (Type-C, CH340)</span>
+    <span>План согласован: 22.12.2026</span>
+    <span>ESP-IDF v5.3.4</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <b>Содержание</b>
+  <a href="#bom">1. Состав</a>
+  <a href="#wiring">2. Схема</a>
+  <a href="#power">3. Питание</a>
+  <a href="#sw">4. План ПО</a>
+  <a href="#flash">5. Прошивка</a>
+  <a href="#risks">6. Риски</a>
+  <a href="#milestones">7. Вехи</a>
+</nav>
+
+<h2 id="bom">1. Состав устройства</h2>
+
+<h3>1.1 Компоненты в наличии</h3>
+<table>
+  <tr><th>#</th><th>Компонент</th><th>Роль в устройстве</th></tr>
+  <tr><td>1</td><td>ESP32 WROOM32 DevKit, Type-C, CH340</td><td>контроллер, отладка по USB</td></tr>
+  <tr><td>2</td><td>Плата TP4056 USB Type-C с защитой</td><td>зарядка Li-Po + защита (переразряд / КЗ)</td></tr>
+  <tr><td>3</td><td>AMS1117-3.3 (4.75–12&nbsp;V → 3.3&nbsp;V, 0.8&nbsp;A)</td><td>стабилизатор 3.3&nbsp;V — <b>только от 5&nbsp;V</b> (см. §3)</td></tr>
+  <tr><td>4</td><td>GY-521 MPU-6050 (I2C)</td><td>акселерометр + гироскоп — «чувствует» наклоны и тряску</td></tr>
+  <tr><td>5</td><td>TFT 1.28&quot; IPS 240×240 SPI, <b>круглый, контроллер GC9A01</b></td><td>экран «воды»</td></tr>
+  <tr><td>6</td><td>Li-Pol 802540p 3.7&nbsp;V 650&nbsp;mAh (8×25×40&nbsp;мм)</td><td>автономное питание</td></tr>
+</table>
+
+<h3>1.2 Доупить (для автономной версии)</h3>
+<table>
+  <tr><th>Компонент</th><th>Зачем нужен</th></tr>
+  <tr><td>MT3608 (boost 3.7&nbsp;V → 5&nbsp;V) <i>или</i> один модуль buck-boost 3.3&nbsp;V</td><td>AMS1117 не работает от 3.7&nbsp;V напрямую — нужно сначала поднять до 5&nbsp;V</td></tr>
+  <tr><td>Слайдер-выключатель (мини)</td><td>в разрыв <code>OUT+</code> TP4056 — вкл/выкл заколки</td></tr>
+  <tr><td>2 × резистор ~100&nbsp;кОм</td><td>делитель для замера заряда батареи → <code>GPIO34</code></td></tr>
+</table>
+
+<h2 id="wiring">2. Схема соединений</h2>
+
+<p><b>Прототип (этап 1) питается от USB-C самой платы ESP32</b> — батарейный блок не подключаем.
+Дисплей и GY-521 берут 3.3&nbsp;V с пинов <code>3V3</code> / <code>GND</code> платы.</p>
+
+<div class="figure">
+<svg viewBox="0 0 1000 540" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, sans-serif">
+  <!-- GY-521 -->
+  <rect x="60" y="210" width="210" height="190" rx="12" fill="#f0fdf4" stroke="#16803c" stroke-width="1.5"/>
+  <text x="165" y="238" text-anchor="middle" font-size="15" font-weight="600" fill="#14532d">GY-521 MPU-6050</text>
+  <text x="165" y="256" text-anchor="middle" font-size="11.5" fill="#16803c">I2C 0x68 · аксель + гиро</text>
+  <g font-size="12" fill="#14532d">
+    <text x="76" y="292">VCC</text><text x="76" y="320">GND</text>
+    <text x="76" y="348">SDA</text><text x="76" y="376">SCL</text><text x="76" y="394" font-size="10.5" fill="#6b7280">INT · AD0→GND</text>
+  </g>
+
+  <!-- ESP32 -->
+  <rect x="400" y="180" width="220" height="330" rx="14" fill="#eff6ff" stroke="#0e7490" stroke-width="2"/>
+  <text x="510" y="210" text-anchor="middle" font-size="15.5" font-weight="700" fill="#0f3b52">ESP32 DevKit</text>
+  <text x="510" y="228" text-anchor="middle" font-size="11.5" fill="#0e7490">WROOM-32 · Type-C · CH340</text>
+  <!-- left pins -->
+  <g font-size="12" font-weight="600" fill="#0f3b52">
+    <text x="418" y="286">GPIO21</text><text x="418" y="316">GPIO22</text>
+    <text x="418" y="346">GPIO35</text>
+    <text x="418" y="386">3V3</text><text x="418" y="416">GND</text>
+  </g>
+  <!-- right pins -->
+  <g font-size="12" font-weight="600" fill="#0f3b52">
+    <text x="596" y="262" text-anchor="end">GPIO18</text>
+    <text x="596" y="292" text-anchor="end">GPIO23</text>
+    <text x="596" y="322" text-anchor="end">GPIO4</text>
+    <text x="596" y="352" text-anchor="end">GPIO16</text>
+    <text x="596" y="382" text-anchor="end">GPIO5</text>
+    <text x="596" y="412" text-anchor="end">GPIO15</text>
+    <text x="596" y="462" text-anchor="end">3V3</text>
+    <text x="596" y="492" text-anchor="end">GND</text>
+  </g>
+
+  <!-- GC9A01 -->
+  <circle cx="830" cy="350" r="118" fill="#fdf4ff" stroke="#7e22ce" stroke-width="2"/>
+  <circle cx="830" cy="350" r="96" fill="#bae6fd" stroke="#38bdf8"/>
+  <circle cx="796" cy="316" r="20" fill="#e0f2fe" opacity=".8"/>
+  <text x="830" y="342" text-anchor="middle" font-size="14.5" font-weight="700" fill="#581c87">GC9A01</text>
+  <text x="830" y="360" text-anchor="middle" font-size="11.5" fill="#7e22ce">TFT 1.28&quot; 240×240</text>
+  <text x="830" y="376" text-anchor="middle" font-size="11.5" fill="#7e22ce">SPI · круг «стакана»</text>
+
+  <!-- wires I2C -->
+  <g stroke-width="3.2" fill="none" stroke-linecap="round">
+    <path d="M400 282 C340 282, 340 344, 270 344" stroke="#2563eb"/>
+    <path d="M400 312 C350 312, 350 372, 270 372" stroke="#2563eb" opacity=".55"/>
+    <path d="M400 342 C360 342, 360 390, 270 390" stroke="#9333ea" stroke-dasharray="6 5" opacity=".7"/>
+    <path d="M400 382 C330 382, 330 288, 270 288" stroke="#c0392b"/>
+    <path d="M400 412 C320 412, 320 316, 270 316" stroke="#1e293b" opacity=".8"/>
+  </g>
+  <g font-size="11.5" fill="#2563eb" font-weight="600">
+    <text x="318" y="262">SDA</text>
+    <text x="318" y="336" opacity=".65">SCL</text>
+  </g>
+  <text x="322" y="418" font-size="11.5" fill="#c0392b" font-weight="600">3V3 → VCC</text>
+  <text x="318" y="298" font-size="11.5" fill="#1e293b" opacity=".8">GND</text>
+  <text x="322" y="358" font-size="10.5" fill="#9333ea">INT (wake, резерв)</text>
+
+  <!-- wires SPI -->
+  <g stroke-width="3.2" fill="none" stroke-linecap="round">
+    <path d="M600 258 C640 258, 660 292, 712 292" stroke="#16803c"/>
+    <path d="M600 288 C648 288, 668 320, 712 320" stroke="#16803c" opacity=".55"/>
+    <path d="M600 318 C655 318, 680 348, 712 348" stroke="#e9730d"/>
+    <path d="M600 348 C662 348, 688 378, 712 378" stroke="#e9730d" opacity=".6"/>
+    <path d="M600 378 C670 378, 692 408, 712 408" stroke="#0e7490"/>
+    <path d="M600 408 C678 408, 700 438, 712 438" stroke="#db2777"/>
+    <path d="M600 458 C700 458, 690 258, 712 258" stroke="#c0392b"/>
+    <path d="M600 488 C710 488, 670 284, 712 284" stroke="#1e293b" opacity=".8"/>
+  </g>
+  <g font-size="11.5" font-weight="600">
+    <text x="642" y="270" fill="#16803c">SCL</text>
+    <text x="652" y="280" fill="#16803c" opacity=".65">SDA</text>
+    <text x="648" y="308" fill="#e9730d">RES</text>
+    <text x="658" y="338" fill="#e9730d" opacity=".7">DC</text>
+    <text x="664" y="368" fill="#0e7490">CS</text>
+    <text x="672" y="398" fill="#db2777">BLK (PWM)</text>
+    <text x="686" y="450" fill="#c0392b">VCC</text>
+    <text x="688" y="478" fill="#1e293b" opacity=".8">GND</text>
+  </g>
+
+  <!-- legend -->
+  <rect x="60" y="460" width="330" height="52" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+  <g font-size="11" fill="#334155">
+    <text x="74" y="480"><tspan fill="#2563eb" font-weight="700">─</tspan> I2C ( MPU )</text>
+    <text x="170" y="480"><tspan fill="#16803c" font-weight="700">─</tspan> SPI ( дисплей )</text>
+    <text x="286" y="480"><tspan fill="#e9730d" font-weight="700">─</tspan> упр.</text>
+    <text x="74" y="500"><tspan fill="#c0392b" font-weight="700">─</tspan> 3.3V</text>
+    <text x="130" y="500"><tspan fill="#1e293b" font-weight="700">─</tspan> GND</text>
+    <text x="192" y="500"><tspan fill="#9333ea" font-weight="700">┄</tspan> резерв wake</text>
+  </g>
+</svg>
+<div class="caption">Рис. 1 — Подключение периферии к ESP32 (прототип, питание от USB)</div>
+</div>
+
+<h3>2.1 Распиновка дисплея GC9A01 (SPI)</h3>
+<table>
+  <tr><th>Пин модуля</th><th>Пин ESP32</th><th>Назначение</th><th>Примечание</th></tr>
+  <tr><td>VCC</td><td><code>3V3</code></td><td>питание</td><td>строго 3.3&nbsp;V, не 5&nbsp;V</td></tr>
+  <tr><td>GND</td><td><code>GND</code></td><td>земля</td><td></td></tr>
+  <tr><td>SCL</td><td><code>GPIO18</code></td><td>SPI SCK</td><td></td></tr>
+  <tr><td>SDA</td><td><code>GPIO23</code></td><td>SPI MOSI</td><td></td></tr>
+  <tr><td>RES</td><td><code>GPIO4</code></td><td>сброс дисплея</td><td></td></tr>
+  <tr><td>DC</td><td><code>GPIO16</code></td><td>данные/команды</td><td>не GPIO2 — иначе onboard-LED мигает</td></tr>
+  <tr><td>CS</td><td><code>GPIO5</code></td><td>chip select</td><td>если пина нет — распаян на модуле</td></tr>
+  <tr><td>BLK</td><td><code>GPIO15</code></td><td>подсветка</td><td>яркость через PWM (LEDC); strapping-пин, но безопасно</td></tr>
+</table>
+
+<h3>2.2 Распиновка GY-521 (I2C)</h3>
+<table>
+  <tr><th>Пин модуля</th><th>Пин ESP32</th><th>Назначение</th><th>Примечание</th></tr>
+  <tr><td>VCC</td><td><code>3V3</code></td><td>питание</td><td>на модуле свой стабилизатор</td></tr>
+  <tr><td>GND</td><td><code>GND</code></td><td>земля</td><td></td></tr>
+  <tr><td>SDA</td><td><code>GPIO21</code></td><td>I2C SDA</td><td></td></tr>
+  <tr><td>SCL</td><td><code>GPIO22</code></td><td>I2C SCL</td><td></td></tr>
+  <tr><td>AD0</td><td><code>GND</code></td><td>адрес I2C</td><td>фиксируем 0x68</td></tr>
+  <tr><td>INT</td><td><code>GPIO35</code></td><td>прерывание движения</td><td>резерв: wake из deep sleep (пин input-only)</td></tr>
+  <tr><td>XDA, XCL</td><td>—</td><td>не используются</td><td></td></tr>
+</table>
+
+<h3>2.3 Резерв пинов (автономная версия)</h3>
+<table>
+  <tr><th>Пин ESP32</th><th>Назначение</th></tr>
+  <tr><td><code>GPIO34</code> (ADC1_CH6)</td><td>← делитель 100к/100к ← <code>OUT+</code> батареи — замер заряда</td></tr>
+  <tr><td><code>3V3</code></td><td>вход питания платы ESP32 в автономной версии (минуя встроенный AMS1117)</td></tr>
+</table>
+
+<h2 id="power">3. Питание</h2>
+
+<div class="callout warn">
+  <b>⚠ Главное ограничение:</b> <b>AMS1117-3.3 нельзя питать напрямую от Li-Po (3.0–4.2&nbsp;V)</b>.
+  Проходное падение ~1.1&nbsp;V, рабочий вход — от 4.75&nbsp;V. От батареи на выходе было бы
+  2.0–3.1&nbsp;V, ESP32 уходит в brownout. Поэтому в цепочке обязателен boost до 5&nbsp;V (MT3608),
+  либо одна микросхема buck-boost 3.3&nbsp;V вместо пары MT3608 + AMS1117.
+</div>
+
+<div class="figure">
+<svg viewBox="0 0 1000 150" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, sans-serif">
+  <rect x="10" y="8" width="970" height="134" rx="14" fill="#fffbeb" stroke="#fdba74" stroke-dasharray="7 5"/>
+  <text x="495" y="30" text-anchor="middle" font-size="12.5" fill="#9a3412" font-weight="600">ЭТАП 2 — автономное питание (прототип питается от USB-C платы ESP32)</text>
+
+  <g font-size="12.5" font-weight="600" text-anchor="middle">
+    <rect x="30"  y="52" width="128" height="62" rx="10" fill="#f8fafc" stroke="#94a3b8"/>
+    <text x="94"  y="78" fill="#1e293b">Li-Po</text>
+    <text x="94"  y="97" font-size="11" fill="#6b7280" font-weight="400">802540p 3.7V 650mAh</text>
+
+    <rect x="196" y="52" width="140" height="62" rx="10" fill="#f8fafc" stroke="#94a3b8"/>
+    <text x="266" y="78" fill="#1e293b">TP4056</text>
+    <text x="266" y="97" font-size="11" fill="#6b7280" font-weight="400">зарядка + защита</text>
+
+    <rect x="378" y="52" width="96" height="62" rx="10" fill="#f8fafc" stroke="#94a3b8"/>
+    <text x="426" y="78" fill="#1e293b">слайдер</text>
+    <text x="426" y="97" font-size="11" fill="#6b7280" font-weight="400">вкл/выкл</text>
+
+    <rect x="516" y="52" width="126" height="62" rx="10" fill="#f8fafc" stroke="#94a3b8"/>
+    <text x="579" y="78" fill="#1e293b">MT3608</text>
+    <text x="579" y="97" font-size="11" fill="#6b7280" font-weight="400">boost → 5V</text>
+
+    <rect x="684" y="52" width="136" height="62" rx="10" fill="#f8fafc" stroke="#94a3b8"/>
+    <text x="752" y="78" fill="#1e293b">AMS1117-3.3</text>
+    <text x="752" y="97" font-size="11" fill="#6b7280" font-weight="400">5V → 3.3V</text>
+
+    <rect x="862" y="52" width="104" height="62" rx="10" fill="#eff6ff" stroke="#0e7490" stroke-width="2"/>
+    <text x="914" y="78" fill="#0e7490">шина 3.3V</text>
+    <text x="914" y="97" font-size="11" fill="#0e7490" font-weight="400">ESP32 · GC9A01 · GY-521</text>
+  </g>
+
+  <g stroke="#c0392b" stroke-width="3" fill="#c0392b">
+    <line x1="158" y1="83" x2="188" y2="83"/><path d="M186 79 l10 4 -10 4 z"/>
+    <line x1="336" y1="83" x2="370" y2="83"/><path d="M368 79 l10 4 -10 4 z"/>
+    <line x1="474" y1="83" x2="508" y2="83"/><path d="M506 79 l10 4 -10 4 z"/>
+    <line x1="642" y1="83" x2="676" y2="83"/><path d="M674 79 l10 4 -10 4 z"/>
+    <line x1="820" y1="83" x2="854" y2="83"/><path d="M852 79 l10 4 -10 4 z"/>
+  </g>
+</svg>
+<div class="caption">Рис. 2 — Цепь питания автономной версии</div>
+</div>
+
+<div class="callout info">
+  <b>Прошивка при батарейном питании:</b> слайдер разомкнуть — два источника 3.3&nbsp;V
+  (бортовой AMS1117 от USB и внешний) не должны одновременно работать на шину.
+  Питание на плату ESP32 в автономной версии подаётся в пин <code>3V3</code>.
+</div>
+
+<h3>3.1 Энергопотребление (оценка)</h3>
+<table>
+  <tr><th>Потребитель</th><th>Ток</th></tr>
+  <tr><td>ESP32 (Wi-Fi/BT выключены, 240 МГц)</td><td>~50–80 мА</td></tr>
+  <tr><td>GC9A01 (панель + подсветка)</td><td>~30–60 мА</td></tr>
+  <tr><td>MPU-6050</td><td>~4 мА</td></tr>
+  <tr><td><b>Итого</b></td><td><b>~100–150 мА</b></td></tr>
+</table>
+<p>650&nbsp;mAh → <b>3–5 часов</b> непрерывной работы; с приглушением подсветки и deep sleep
+по неподвижности — <b>день и более</b>.</p>
+
+<h2 id="sw">4. План разработки ПО (ESP-IDF v5.3.4, C)</h2>
+<p>Структура проекта: <code>components/gc9a01</code> (драйвер экрана),
+<code>components/mpu6050</code> (I2C-драйвер), <code>components/water</code>
+(чистая математика, без железа — легко тестировать).</p>
+
+<div class="stage"><div class="num">0</div><div>
+  <h4>Каркас проекта</h4>
+  <p>Проект <code>zakolka</code>; sdkconfig: Wi-Fi/BT выкл, CPU 240 МГц, SPI 80 МГц (после проверки стабильности).</p>
+  <p class="check">✔ Чекпоинт: пустое приложение шьётся и стартует</p><p class="eta">≈ 0.5 дня</p>
+</div></div>
+
+<div class="stage"><div class="num">1</div><div>
+  <h4>Драйвер GC9A01</h4>
+  <p>SPI+DMA, init-последовательность GC9A01, MADCTL, стриминг по скан-линиям
+  (полный кадр 115 КБ в RAM не держим), примитивы заливки, PWM подсветки через LEDC.</p>
+  <p class="check">✔ Чекпоинт: заливки цветом, FPS ≥ 40</p><p class="eta">≈ 1–2 дня</p>
+</div></div>
+
+<div class="stage"><div class="num">2</div><div>
+  <h4>MPU-6050</h4>
+  <p>I2C-драйвер, WHO_AM_I (0x68), чтение акселя 100–200 Гц, калибровка смещений в покое → NVS.</p>
+  <p class="check">✔ Чекпоинт: углы наклона на экране, без дрожания и дрейфа</p><p class="eta">≈ 1 день</p>
+</div></div>
+
+<div class="stage"><div class="num">3</div><div>
+  <h4>«Вода» v1 — плоскость-пружина</h4>
+  <p>Угол поверхности воды догоняет угол наклона через пружину-демпфер — вода «отстаёт и бултыхается».
+  Рендер заливкой до уровня по колонкам: два синих (глубина) + светлый блик на поверхности.</p>
+  <p class="check">✔ Чекпоинт: наклоняешь прототип — вода переливается с инерцией</p><p class="eta">≈ 1 день</p>
+</div></div>
+
+<div class="stage"><div class="num">4</div><div>
+  <h4>«Вода» v2 — поле высот</h4>
+  <p>Сетка 60×60 (ячейка 4 px), волновое уравнение <code>h' = 2h − h_prev + c²·Δh</code>, затухание ~0.995,
+  круглая граница-«стакан». Наклон → градиент давления; тряска (гироскоп, порог |ω|) → всплески.
+  Рендер попиксельно по скан-линиям.</p>
+  <p class="check">✔ Чекпоинт: круги на воде, всплески, 30–60 FPS</p><p class="eta">≈ 2–3 дня</p>
+</div></div>
+
+<div class="stage"><div class="num">5</div><div>
+  <h4>Питание и жизненный цикл</h4>
+  <p>ADC-замер батареи (делитель → GPIO34) + иконка; приглушение подсветки при неподвижности;
+  deep sleep + wake по INT MPU-6050 (подвигали — проснулась).</p>
+  <p class="check">✔ Чекпоинт: заколка живёт день+ от батареи</p><p class="eta">≈ 1–2 дня</p>
+</div></div>
+
+<div class="stage"><div class="num">6</div><div>
+  <h4>Интеграция в корпус заколки</h4>
+  <p>Силиконовые провода, компоновка (батарея 8×25×40 мм — самый габаритный узел).
+  В перспективе — замена DevKit на голый WROOM-32 модуль на своей плате.</p>
+  <p class="check">✔ Чекпоинт: носибельно</p>
+</div></div>
+
+<h2 id="flash">5. Окружение и команды прошивки</h2>
+<table>
+  <tr><th>Что</th><th>Где / как</th></tr>
+  <tr><td>ESP-IDF</td><td><code>C:\Espressif\esp-idf</code> (v5.3.4), окружение: <code>export.ps1</code></td></tr>
+  <tr><td>Проект</td><td><code>D:\Zakolka</code></td></tr>
+  <tr><td>Порт платы</td><td><b>COM4</b> (CH340)</td></tr>
+</table>
+<div class="cmd"><span class="c"># прошивка (скрипт в корне проекта)</span>
+powershell -ExecutionPolicy Bypass -File D:\Zakolka\flash.ps1 COM4
+
+<span class="c"># монитор порта (выход — Ctrl+])</span>
+powershell -ExecutionPolicy Bypass -Command ". C:\Espressif\esp-idf\export.ps1; idf.py -p COM4 monitor"</div>
+<p>Если esptool «висит на <i>Connecting...</i>» — зажать кнопку <b>BOOT</b> до начала записи.</p>
+
+<h2 id="risks">6. Риски и нюансы</h2>
+<table>
+  <tr><th>#</th><th>Риск</th><th>Как обходим</th></tr>
+  <tr><td>1</td><td>GC9A01 ≠ ST7789: своя init-последовательность; у части модулей CS распаян (7 пин вместо 8)</td><td>драйвер пишем под GC9A01 сразу; проверяем модуль по факту</td></tr>
+  <tr><td>2</td><td>GPIO15 (BLK) — strapping-пин</td><td>безопасен как выход подсветки, модуль сам держит линию</td></tr>
+  <tr><td>3</td><td>Занятые/опасные пины: GPIO0 (BOOT), GPIO2 (onboard-LED), GPIO1/3 (UART)</td><td>не используем</td></tr>
+  <tr><td>4</td><td>Кадровый буфер 240×240×2 = 115 КБ не влезает комфортно в RAM</td><td>стриминговый рендер линиями (буфер 2–4 строки)</td></tr>
+  <tr><td>5</td><td>AMS1117 от 3.7 В не работает</td><td>только после boost MT3608 (§3)</td></tr>
+  <tr><td>6</td><td>Конфликт питания USB ↔ батарея при прошивке</td><td>выключатель разомкнут на время прошивки</td></tr>
+</table>
+
+<h2 id="milestones">7. Вехи</h2>
+<table>
+  <tr><th>Веха</th><th>Критерий готовности</th></tr>
+  <tr><td>Этап 1</td><td>цвета на кругляше, FPS ≥ 40</td></tr>
+  <tr><td>Этап 2</td><td>углы наклона без дрожания</td></tr>
+  <tr><td>Этап 3</td><td>вода v1 переливается при наклоне</td></tr>
+  <tr><td>Этап 4</td><td>круги и всплески от тряски, ≥ 30 FPS</td></tr>
+  <tr><td>Этап 5</td><td>автономность, замер батареи, сон</td></tr>
+  <tr><td>Этап 6</td><td>носибельная сборка</td></tr>
+</table>
+
+<footer>
+  Документация проекта «Заколка с водой» · D:\Zakolka · сгенерировано 22.12.2026 ·
+  источник: <code>docs/Схема и план.md</code>
+</footer>
+
+</div>
+</body>
+</html>
