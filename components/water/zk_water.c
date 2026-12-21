@@ -28,6 +28,7 @@ void zk_water_reset(zk_water_t *w)
         w->h_prev[i] = 0.0f;
     }
     w->hmax = 0.0f;
+    w->jerk = 0.0f;
     w->ptx = 0.0f;
     w->pty = 1.0f;
     w->rng = 0x1234ABCDu;
@@ -54,6 +55,7 @@ void zk_water_step(zk_water_t *w, float tx, float ty, float dt)
 
     /* Тряска: резкое изменение ускорения -> всплески в случайных точках */
     float jerk = fabsf(w->tx - w->ptx) + fabsf(w->ty - w->pty);
+    w->jerk = jerk;
     w->ptx = w->tx;
     w->pty = w->ty;
     if (jerk > JERK_TH_G) {

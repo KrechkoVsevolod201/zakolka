@@ -20,6 +20,7 @@
 #include "zk_display.h"
 #include "zk_mpu6050.h"
 #include "zk_water.h"
+#include "zk_drops.h"
 
 static const char *TAG = "zakolka";
 
@@ -52,11 +53,20 @@ static const char *TAG = "zakolka";
  * расширять в сторону воды. Вернуть PAL_MAX, если вернётся градиент. */
 #define GRAD_EXT       0
 
+/* Капельки: маленькие окна поверх воды. Отправка асинхронная (очередь 10),
+ * поэтому пул буферов по кругу: буфер переиспользуется только спустя
+ * DROP_POOL отправок, когда его транзакция гарантированно завершена. */
+#define DROP_BUF_SIDE  12
+#define DROP_POOL      12
+#define DROP_COLOR     RGB565(255, 255, 255)
+
 static uint16_t *s_chunk[2];                  /* два DMA-буфера: 0 и 1 */
 static uint16_t *s_band;                      /* DMA-буфер «грязной полосы» */
 static uint16_t s_pal[PAL_MAX];                 /* палитра воды по глубине */
 static int16_t s_hs[2 * ZK_WAVE_TMAX + 1];      /* поверхность h(t), px, t=-170..170 */
 static char s_mode = '?';                        /* R/C/F: полоса-строки/столбцы/весь кадр */
+static uint16_t *s_drop_pool[DROP_POOL];         /* DMA-буферы окон капелек */
+static int s_drop_pool_i;
 
 /* Палитра: монохром — вода сплошь белая. Механизм палитры оставлен:
  * чтобы вернуть градиент глубины, раскомментировать строки ниже. */
@@ -110,6 +120,62 @@ static void render_window(uint16_t *dst, int x0, int y0, int w, int h,
                 if (idx >= PAL_MAX) idx = PAL_MAX - 1;
                 line[px - x0] = s_pal[idx];
             }
+        }
+    }
+}
+
+/* ---------- Капельки: маленькие окна поверх воды ---------- */
+
+/* Окно вокруг (cx, cy): фон вода/воздух + белый кружок радиуса r, если fill.
+ * fill=false — просто фон (стирание капли на прошлом месте). */
+static void push_drop_rect(float cx, float cy, float r, bool fill,
+                           int nx_i, int ny_i)
+{
+    int R = (int)ceilf(r) + 1;
+    int x0 = (int)floorf(cx - R), y0 = (int)floorf(cy - R);
+    int x1 = (int)ceilf(cx + R),  y1 = (int)ceilf(cy + R);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > ZK_LCD_W) x1 = ZK_LCD_W;
+    if (y1 > ZK_LCD_H) y1 = ZK_LCD_H;
+    int w = x1 - x0, h = y1 - y0;
+    if (w <= 0 || h <= 0 || w > DROP_BUF_SIDE || h > DROP_BUF_SIDE) return;
+
+    uint16_t *buf = s_drop_pool[s_drop_pool_i];
+    s_drop_pool_i = (s_drop_pool_i + 1) % DROP_POOL;
+    if (!buf) return;
+
+    render_window(buf, x0, y0, w, h, nx_i, ny_i);   /* текущий фон */
+    if (fill) {
+        float r2 = r * r;
+        for (int py = y0; py < y1; py++) {
+            float dy = py + 0.5f - cy;
+            uint16_t *line = buf + (size_t)(py - y0) * w;
+            for (int px = x0; px < x1; px++) {
+                float dx = px + 0.5f - cx;
+                if (dx * dx + dy * dy <= r2) line[px - x0] = DROP_COLOR;
+            }
+        }
+    }
+    zk_display_push_window(x0, y0, w, h, buf);
+}
+
+/* Стереть капли прошлого кадра и нарисовать живые (после рендера воды). */
+static void render_drops(zk_drops_t *drops, int nx_i, int ny_i)
+{
+    for (int i = 0; i < ZK_DROP_MAX; i++) {          /* 1. стирание старых */
+        zk_drop_t *d = &drops->d[i];
+        if (d->drawn) {
+            push_drop_rect(d->px, d->py, d->r, false, nx_i, ny_i);
+            d->drawn = false;
+        }
+    }
+    for (int i = 0; i < ZK_DROP_MAX; i++) {          /* 2. живые поверх */
+        zk_drop_t *d = &drops->d[i];
+        if (d->used) {
+            push_drop_rect(d->x, d->y, d->r, true, nx_i, ny_i);
+            d->px = d->x; d->py = d->y;
+            d->drawn = true;
         }
     }
 }
@@ -221,7 +287,7 @@ static void display_selftest(uint16_t *buf)
 
 void app_main(void)
 {
-    ESP_LOGI(TAG, "Заколка с водой: старт (v2, полуплоскость+пружина+волны)");
+    ESP_LOGI(TAG, "Заколка с водой: старт (v2, волны + капельки от тряски)");
 
     build_palette();
 
@@ -255,6 +321,10 @@ void app_main(void)
     if (!s_band) {
         ESP_LOGW(TAG, "Нет памяти под полосу — работаю полными кадрами");
     }
+    for (int i = 0; i < DROP_POOL; i++) {
+        s_drop_pool[i] = heap_caps_malloc(DROP_BUF_SIDE * DROP_BUF_SIDE * sizeof(uint16_t),
+                                          MALLOC_CAP_DMA);
+    }
 
     /* --- Самотест дисплея (до сенсора, ~5 секунд) --- */
     if (err == ESP_OK && s_chunk[0]) {
@@ -274,6 +344,10 @@ void app_main(void)
     /* static: структура ~1 КБ (массивы волн), на стеке main не помещается */
     static zk_water_t water;
     zk_water_reset(&water);   /* n = (0, 1): вода снизу, уровень по центру */
+
+    /* --- Капельки (static: ~1 КБ, как и вода) --- */
+    static zk_drops_t drops;
+    zk_drops_reset(&drops);
 
     float last_ax = 0, last_ay = 0, last_az = 1.0f;
     int i2c_errors = 0;
@@ -307,6 +381,8 @@ void app_main(void)
         static zk_water_t prev;   /* static: ~1 КБ, см. объявление water */
         prev = water;
         zk_water_step(&water, MAP_X(last_ax, last_ay), MAP_Y(last_ax, last_ay), dt);
+        /* Капельки: спавн от тряски + баллистика; воронки в h до build_surface */
+        zk_drops_step(&drops, &water, MAP_X(last_ax, last_ay), MAP_Y(last_ax, last_ay), dt);
         build_surface(&water);
 
         /* 3. Рендер: грязная полоса (строки или столбцы), иначе полный кадр */
@@ -341,14 +417,17 @@ void app_main(void)
                 zk_display_push_lines(y0, CHUNK_LINES, s_chunk[c & 1]);
             }
         }
+        /* Капельки поверх воды: стереть прошлые, нарисовать живые */
+        render_drops(&drops, nx_i, ny_i);
         first_frame = false;
         frames++;
 
         /* 4. Журнал: FPS + состояние (видно в idf.py monitor) */
         if (now - last_log >= 2000000) {
             float fps = frames * 1000000.0f / (float)(now - last_log);
-            ESP_LOGI(TAG, "fps=%.1f [%c]  ax=%.2f ay=%.2f az=%.2f  n=(%.2f, %.2f)  hmax=%.1f  i2c_err=%d",
-                     fps, s_mode, last_ax, last_ay, last_az, water.nx, water.ny, water.hmax, i2c_errors);
+            ESP_LOGI(TAG, "fps=%.1f [%c]  ax=%.2f ay=%.2f az=%.2f  n=(%.2f, %.2f)  hmax=%.1f  drops=%d  i2c_err=%d",
+                     fps, s_mode, last_ax, last_ay, last_az, water.nx, water.ny, water.hmax,
+                     zk_drops_active(&drops), i2c_errors);
             frames = 0;
             last_log = now;
         }

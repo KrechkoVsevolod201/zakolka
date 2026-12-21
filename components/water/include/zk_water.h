@@ -28,6 +28,7 @@ typedef struct {
     float h[ZK_WAVE_N];       /* отклонение поверхности, px (+ = глубже) */
     float h_prev[ZK_WAVE_N];  /* h на прошлом подшаге (скорость = h-h_prev) */
     float hmax;               /* max|h| после шага — для грязной полосы */
+    float jerk;               /* |Δцели| за этот шаг, g — триггер тряски */
     float ptx, pty;           /* прошлая цель: рывок = тряскa */
     uint32_t rng;             /* LCG для случайных всплесков (чистая математика) */
 } zk_water_t;
