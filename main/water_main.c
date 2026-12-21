@@ -16,11 +16,14 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
+#include "driver/gpio.h"
+#include "nvs_flash.h"
 
 #include "zk_display.h"
 #include "zk_mpu6050.h"
 #include "zk_water.h"
 #include "zk_drops.h"
+#include "zk_cal.h"
 
 static const char *TAG = "zakolka";
 
@@ -33,6 +36,10 @@ static const char *TAG = "zakolka";
 #define PIN_LCD_BL     15
 #define PIN_I2C_SDA    21
 #define PIN_I2C_SCL    22
+/* Кнопка BOOT = GPIO0 (EN — аппаратный сброс, как кнопку не использовать).
+ * Нажатие тянет GPIO0 к земле; читаем как вход с подтяжкой. */
+#define PIN_BOOT       0
+#define BTN_DEBOUNCE_US 40000   /* 40 мс удержания для подтверждения нажатия */
 
 #define SPI_HZ         (20 * 1000 * 1000)   /* снижено с 40 МГц: провода-перемычки */
 #define CHUNK_LINES    40
@@ -40,8 +47,9 @@ static const char *TAG = "zakolka";
 #define MAX_BAND_ROWS  96                   /* максимум строк «грязной полосы» */
 #define BAND_MARGIN    6                    /* запас по краям полосы, px */
 
-/* Перенос осей MPU на экранные. Если вода наклоняется «не туда» —
- * поправить знаки здесь по факту монтажа. */
+/* Ручная подстройка знаков осей ПОВЕРХ калибровки (zk_cal). Обычно не нужна:
+ * ориентацию фиксирует кнопка BOOT. Если вода после калибровки зеркалится —
+ * поправить знаки здесь. */
 #define MAP_X(ax, ay)  (ax)
 #define MAP_Y(ax, ay)  (ay)
 
@@ -285,11 +293,50 @@ static void display_selftest(uint16_t *buf)
     ESP_LOGI(TAG, "Самотест завершён, запускаю воду");
 }
 
+/* Обратная связь калибровки: мигание подсветкой (успех — 1 длинное,
+ * отказ — 2 коротких). Блокирует цикл на ~0.2-0.4 с, это редкое событие. */
+static void cal_feedback(bool ok)
+{
+    if (ok) {
+        zk_display_set_backlight(0.0f);
+        vTaskDelay(pdMS_TO_TICKS(150));
+        zk_display_set_backlight(0.9f);
+    } else {
+        for (int i = 0; i < 2; i++) {
+            zk_display_set_backlight(0.0f);
+            vTaskDelay(pdMS_TO_TICKS(80));
+            zk_display_set_backlight(0.9f);
+            vTaskDelay(pdMS_TO_TICKS(80));
+        }
+    }
+}
+
 void app_main(void)
 {
-    ESP_LOGI(TAG, "Заколка с водой: старт (v2, волны + капельки от тряски)");
+    ESP_LOGI(TAG, "Заколка с водой: старт (v2, волны + капельки + калибровка BOOT)");
 
     build_palette();
+
+    /* --- NVS + калибровка ориентации --- */
+    esp_err_t nvs_err = nvs_flash_init();
+    if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        nvs_err = nvs_flash_init();
+    }
+    if (nvs_err != ESP_OK) {
+        ESP_LOGW(TAG, "NVS не поднялся (%s) — калибровка не сохранится", esp_err_to_name(nvs_err));
+    }
+    zk_cal_load();
+
+    /* --- Кнопка BOOT (GPIO0): вход с подтяжкой, нажатие = 0 --- */
+    gpio_config_t btn = {
+        .pin_bit_mask = (1ULL << PIN_BOOT),
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&btn);
 
     /* --- Дисплей --- */
     const zk_display_cfg_t disp_cfg = {
@@ -358,6 +405,11 @@ void app_main(void)
     int64_t last_t = now;
     int64_t last_log = now;
 
+    /* Кнопка BOOT: антидребезг (подтверждение удержанием, один раз на нажатие) */
+    bool btn_pressed = false;
+    bool btn_fired = false;
+    int64_t btn_t = 0;
+
     while (1) {
         /* 1. Читаем акселерометр (при ошибке держим прошлое значение;
          *    повторяем не чаще раза в 500 мс, чтобы не мешать рендеру) */
@@ -373,16 +425,36 @@ void app_main(void)
             }
         }
 
-        /* 2. Пружина воды догоняет проекцию гравитации (шаги по 5 мс) */
+        /* 1.5 Кнопка BOOT: зафиксировать текущее положение как опорное */
+        {
+            int64_t tb = esp_timer_get_time();
+            if (gpio_get_level(PIN_BOOT) == 0) {
+                if (!btn_pressed) { btn_pressed = true; btn_t = tb; }
+                else if (!btn_fired && tb - btn_t >= BTN_DEBOUNCE_US) {
+                    btn_fired = true;
+                    cal_feedback(zk_cal_capture(last_ax, last_ay));
+                }
+            } else {
+                btn_pressed = false;
+                btn_fired = false;
+            }
+        }
+
+        /* 2. Пружина воды догоняет проекцию гравитации (шаги по 5 мс).
+         *    Проекция сначала поворачивается калибровкой (zk_cal). */
         now = esp_timer_get_time();
         float dt = (float)(now - last_t) / 1000000.0f;
         last_t = now;
         if (dt > 0.1f) dt = 0.1f;                 /* после лагов не пугаем пружину */
         static zk_water_t prev;   /* static: ~1 КБ, см. объявление water */
         prev = water;
-        zk_water_step(&water, MAP_X(last_ax, last_ay), MAP_Y(last_ax, last_ay), dt);
+        float cx, cy;
+        zk_cal_apply(last_ax, last_ay, &cx, &cy);
+        float mx = MAP_X(cx, cy);
+        float my = MAP_Y(cx, cy);
+        zk_water_step(&water, mx, my, dt);
         /* Капельки: спавн от тряски + баллистика; воронки в h до build_surface */
-        zk_drops_step(&drops, &water, MAP_X(last_ax, last_ay), MAP_Y(last_ax, last_ay), dt);
+        zk_drops_step(&drops, &water, mx, my, dt);
         build_surface(&water);
 
         /* 3. Рендер: грязная полоса (строки или столбцы), иначе полный кадр */
