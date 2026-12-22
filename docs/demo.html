@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Заколка с «водой» — интерактивное демо</title>
+<style>
+  :root{
+    --bg:#070c17; --panel:#0e172b; --line:#1e2d4d;
+    --ink:#e8eefb; --muted:#8da2c4; --accent:#38bdf8; --accent2:#22d3ee;
+    --spi:#38bdf8; --i2c:#4ade80; --pwr:#f87171; --gnd:#94a3b8; --ctrl:#fbbf24;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; font:15px/1.65 system-ui,"Segoe UI",Roboto,sans-serif; color:var(--ink);
+    background:
+      radial-gradient(1100px 560px at 12% -10%,#12203d 0%,transparent 60%),
+      radial-gradient(900px 480px at 100% 0%,#0d2a3a 0%,transparent 55%),
+      var(--bg);
+    min-height:100vh;
+  }
+  .page{max-width:1100px;margin:0 auto;padding:34px 22px 60px}
+  header.hero{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:24px}
+  .hero h1{margin:0 0 6px;font-size:clamp(26px,4vw,38px);letter-spacing:-.5px;line-height:1.15}
+  .hero p{margin:0;color:var(--muted);max-width:660px}
+  .hero .links{display:flex;gap:8px;flex-wrap:wrap}
+  .pill{display:inline-block;padding:4px 12px;border:1px solid var(--line);border-radius:999px;font-size:12.5px;color:var(--muted);background:rgba(14,23,43,.6);text-decoration:none}
+  .pill:hover{color:var(--ink);border-color:var(--accent)}
+  .card{background:linear-gradient(180deg,rgba(17,29,54,.92),rgba(12,21,40,.92));border:1px solid var(--line);border-radius:18px;padding:20px 22px;box-shadow:0 18px 50px rgba(0,0,0,.35)}
+  h2{font-size:18px;margin:0 0 14px;display:flex;align-items:center;gap:10px}
+  h2 .num{display:inline-flex;width:27px;height:27px;border-radius:8px;background:linear-gradient(135deg,#0ea5e9,#22d3ee);color:#04101e;font-size:13px;font-weight:800;align-items:center;justify-content:center}
+  .schematic{margin-bottom:22px;overflow:hidden}
+  .schematic svg{display:block;width:100%;height:auto}
+  .legend{display:flex;flex-wrap:wrap;gap:10px 20px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:7px}
+  .legend i{width:22px;height:4px;border-radius:3px;display:inline-block}
+  .legend i.dash{background:repeating-linear-gradient(90deg,#64748b 0 5px,transparent 5px 9px)}
+  .grid2{display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,.98fr);gap:22px;align-items:start}
+  @media(max-width:880px){.grid2{grid-template-columns:1fr}}
+  .demo{display:flex;flex-direction:column;align-items:center}
+  .screen{
+    width:min(320px,72vw);aspect-ratio:1/1;border-radius:50%;padding:10px;
+    background:conic-gradient(from 210deg,#1e293b,#0b1220 35%,#1e293b 60%,#0b1220);
+    box-shadow:0 0 0 2px #26364f,0 25px 60px rgba(0,0,0,.6),0 0 80px rgba(56,189,248,.12);
+  }
+  .screen canvas{display:block;width:100%;height:100%;border-radius:50%;background:#000;cursor:crosshair;touch-action:none}
+  .screen.blink-ok{animation:blinkOk .5s ease}
+  .screen.blink-fail{animation:blinkFail .42s ease}
+  @keyframes blinkOk{0%,100%{filter:brightness(1)}35%{filter:brightness(.04)}}
+  @keyframes blinkFail{0%,100%{filter:brightness(1)}20%,60%{filter:brightness(.04)}40%,80%{filter:brightness(1)}}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;margin-top:20px}
+  .btn{appearance:none;border:1px solid var(--line);background:#13213d;color:var(--ink);font:600 14px/1 system-ui,"Segoe UI",sans-serif;padding:11px 15px;border-radius:12px;cursor:pointer;transition:transform .12s,border-color .12s}
+  .btn:hover{border-color:var(--accent);transform:translateY(-1px)}
+  .btn:active{transform:translateY(0)}
+  .btn.primary{background:linear-gradient(135deg,#0ea5e9,#22d3ee);border:none;color:#04101e}
+  .toggle{display:inline-flex;align-items:center;gap:7px;font-size:13.5px;color:var(--muted);cursor:pointer;padding:0 6px;user-select:none}
+  .status{margin-top:14px;font-size:13.5px;color:#a5b4fc;text-align:center;min-height:20px}
+  .msg{font-size:13px;text-align:center;min-height:20px;margin-top:2px}
+  .msg.ok{color:#86efac}.msg.err{color:#fca5a5}
+  .log{margin-top:12px;font:12.5px/1.5 ui-monospace,Consolas,monospace;color:#7dd3fc;background:#081120;border:1px solid var(--line);border-radius:10px;padding:8px 12px;white-space:pre-wrap;text-align:center;width:100%}
+  .hint{font-size:12.5px;color:var(--muted);text-align:center;max-width:430px;margin:12px 0 0}
+  .hint code,.mini code{background:#0a1529;border:1px solid var(--line);padding:1px 6px;border-radius:6px;font:12px Consolas,monospace;color:#bae6fd}
+  .side{display:flex;flex-direction:column;gap:14px}
+  .mini{padding:16px 18px}
+  .mini h3{margin:0 0 6px;font-size:15.5px;display:flex;align-items:center;gap:8px}
+  .mini p{margin:0;font-size:13.5px;color:var(--muted)}
+  .mini p + p{margin-top:6px}
+  footer{margin-top:30px;text-align:center;color:var(--muted);font-size:13px}
+  footer a{color:var(--accent);text-decoration:none}
+  footer a:hover{text-decoration:underline}
+  svg text{font-family:system-ui,"Segoe UI",Roboto,sans-serif}
+</style>
+</head>
+<body>
+<main class="page">
+
+  <header class="hero">
+    <div>
+      <h1>Заколка с «водой» <span aria-hidden="true">💧</span></h1>
+      <p>Круглый экран 240×240, акселерометр и чуть физики: вода бултыхается при наклоне, колышется волнами и выплёскивает капельки при сильной тряске. Всё в монохроме — белая вода на чёрном.</p>
+    </div>
+    <div class="links">
+      <a class="pill" href="../README.md">README</a>
+      <a class="pill" href="Zakolka_dokumentaciya_v2.html">Документация v2</a>
+      <a class="pill" href="Zakolka_shema_i_plan_v2.md">Схема и план</a>
+    </div>
+  </header>
+
+  <!-- ================= СХЕМА ================= -->
+  <section class="card schematic">
+    <h2><span class="num">1</span>Схема компонентов</h2>
+    <svg viewBox="0 0 960 660" role="img" aria-label="Схема: ESP32 DevKit, дисплей GC9A01 по SPI, GY-521 MPU-6050 по I2C, кнопки BOOT и EN, питание USB-C">
+      <!-- ---------- Дисплей GC9A01 ---------- -->
+      <rect x="28" y="170" width="240" height="310" rx="14" fill="#101a30" stroke="#38bdf8" stroke-width="2"/>
+      <text x="148" y="198" text-anchor="middle" font-size="15" font-weight="700" fill="#e8eefb">GC9A01 · 240×240</text>
+      <text x="148" y="216" text-anchor="middle" font-size="11" fill="#8da2c4">круглый IPS · SPI 20 МГц</text>
+      <!-- мини-экран -->
+      <clipPath id="miniScreen"><circle cx="98" cy="350" r="53"/></clipPath>
+      <circle cx="98" cy="350" r="57" fill="#000" stroke="#334155" stroke-width="3"/>
+      <g clip-path="url(#miniScreen)">
+        <path d="M40 358 Q 58 349 76 358 T 112 358 T 148 358 T 184 358 L 184 410 L 40 410 Z" fill="#ffffff"/>
+        <circle cx="118" cy="318" r="3.6" fill="#fff"/>
+        <circle cx="134" cy="300" r="2.4" fill="#fff"/>
+        <circle cx="88" cy="310" r="2.2" fill="#fff"/>
+        <circle cx="148" cy="332" r="1.8" fill="#fff"/>
+      </g>
+      <text x="98" y="440" text-anchor="middle" font-size="11" fill="#64748b">экран 1,28″</text>
+
+      <!-- пины дисплея -->
+      <text x="252" y="250" text-anchor="end" font-size="12.5" fill="#fca5a5">VCC</text>
+      <text x="252" y="278" text-anchor="end" font-size="12.5" fill="#cbd5e1">GND</text>
+      <text x="252" y="306" text-anchor="end" font-size="12.5" fill="#e8eefb">SCL</text>
+      <text x="252" y="334" text-anchor="end" font-size="12.5" fill="#e8eefb">SDA</text>
+      <text x="252" y="362" text-anchor="end" font-size="12.5" fill="#e8eefb">CS</text>
+      <text x="252" y="390" text-anchor="end" font-size="12.5" fill="#e8eefb">DC</text>
+      <text x="252" y="418" text-anchor="end" font-size="12.5" fill="#e8eefb">RES</text>
+      <text x="252" y="446" text-anchor="end" font-size="12.5" fill="#fde68a">BLK</text>
+      <g fill="#38bdf8">
+        <circle cx="268" cy="246" r="3"/><circle cx="268" cy="274" r="3"/><circle cx="268" cy="302" r="3"/>
+        <circle cx="268" cy="330" r="3"/><circle cx="268" cy="358" r="3"/><circle cx="268" cy="386" r="3"/>
+        <circle cx="268" cy="414" r="3"/>
+      </g>
+      <circle cx="268" cy="442" r="3" fill="#fbbf24"/>
+
+      <!-- провода дисплей → ESP32 -->
+      <line x1="268" y1="246" x2="350" y2="246" stroke="#f87171" stroke-width="2.5"/>
+      <line x1="268" y1="274" x2="350" y2="274" stroke="#94a3b8" stroke-width="2.5"/>
+      <line x1="268" y1="302" x2="350" y2="302" stroke="#38bdf8" stroke-width="2.5"/>
+      <line x1="268" y1="330" x2="350" y2="330" stroke="#38bdf8" stroke-width="2.5"/>
+      <line x1="268" y1="358" x2="350" y2="358" stroke="#38bdf8" stroke-width="2.5"/>
+      <line x1="268" y1="386" x2="350" y2="386" stroke="#38bdf8" stroke-width="2.5"/>
+      <line x1="268" y1="414" x2="350" y2="414" stroke="#38bdf8" stroke-width="2.5"/>
+      <line x1="268" y1="442" x2="350" y2="442" stroke="#fbbf24" stroke-width="2.5"/>
+      <rect x="264" y="214" width="90" height="20" rx="10" fill="#0b1220" stroke="#1e2d4d"/>
+      <text x="309" y="228.5" text-anchor="middle" font-size="11" font-weight="700" fill="#7dd3fc">SPI · 20 МГц</text>
+
+      <!-- ---------- ESP32 ---------- -->
+      <rect x="350" y="170" width="260" height="310" rx="14" fill="#16233d" stroke="#3b82f6" stroke-width="2.2"/>
+      <text x="480" y="198" text-anchor="middle" font-size="15" font-weight="700" fill="#e8eefb">ESP32-WROOM-32</text>
+      <text x="480" y="216" text-anchor="middle" font-size="11" fill="#8da2c4">DevKit Type-C · CH340 · 240 МГц</text>
+      <!-- чип-заметка в центре -->
+      <rect x="428" y="252" width="104" height="158" rx="10" fill="#0d1830" stroke="#24365a"/>
+      <text x="480" y="286" text-anchor="middle" font-size="13.5" font-weight="700" fill="#cbd5e1">ESP32</text>
+      <text x="480" y="302" text-anchor="middle" font-size="10" fill="#64748b">WROOM-32</text>
+      <text x="480" y="332" text-anchor="middle" font-size="10.5" fill="#94a3b8">Wi-Fi/BT выкл</text>
+      <text x="480" y="358" text-anchor="middle" font-size="10.5" fill="#94a3b8">ESP-IDF</text>
+      <text x="480" y="374" text-anchor="middle" font-size="10.5" fill="#94a3b8">v5.5.7</text>
+      <text x="480" y="396" text-anchor="middle" font-size="10" fill="#64748b">вода + капельки</text>
+
+      <!-- левые пины -->
+      <text x="366" y="250" font-size="12.5" fill="#fca5a5">3V3</text>
+      <text x="366" y="278" font-size="12.5" fill="#cbd5e1">GND</text>
+      <text x="366" y="306" font-size="12.5" fill="#e8eefb">GPIO18</text>
+      <text x="366" y="334" font-size="12.5" fill="#e8eefb">GPIO23</text>
+      <text x="366" y="362" font-size="12.5" fill="#e8eefb">GPIO5</text>
+      <text x="366" y="390" font-size="12.5" fill="#e8eefb">GPIO16</text>
+      <text x="366" y="418" font-size="12.5" fill="#e8eefb">GPIO4</text>
+      <text x="366" y="446" font-size="12.5" fill="#fde68a">GPIO15</text>
+      <g fill="#38bdf8">
+        <circle cx="350" cy="246" r="3"/><circle cx="350" cy="274" r="3"/><circle cx="350" cy="302" r="3"/>
+        <circle cx="350" cy="330" r="3"/><circle cx="350" cy="358" r="3"/><circle cx="350" cy="386" r="3"/>
+        <circle cx="350" cy="414" r="3"/>
+      </g>
+      <circle cx="350" cy="442" r="3" fill="#fbbf24"/>
+
+      <!-- правые пины -->
+      <text x="594" y="250" text-anchor="end" font-size="12.5" fill="#fca5a5">3V3</text>
+      <text x="594" y="278" text-anchor="end" font-size="12.5" fill="#cbd5e1">GND</text>
+      <text x="594" y="314" text-anchor="end" font-size="12.5" fill="#e8eefb">GPIO21</text>
+      <text x="594" y="342" text-anchor="end" font-size="12.5" fill="#e8eefb">GPIO22</text>
+      <text x="594" y="434" text-anchor="end" font-size="12.5" fill="#e8eefb">GPIO35</text>
+      <g fill="#4ade80">
+        <circle cx="610" cy="246" r="3"/><circle cx="610" cy="274" r="3"/>
+        <circle cx="610" cy="310" r="3"/><circle cx="610" cy="338" r="3"/>
+      </g>
+      <circle cx="610" cy="430" r="3" fill="#6ee7b7"/>
+      <circle cx="610" cy="246" r="3" fill="#f87171"/>
+      <circle cx="610" cy="274" r="3" fill="#94a3b8"/>
+
+      <!-- нижние пины -->
+      <text x="413" y="468" text-anchor="middle" font-size="12" fill="#fde68a">GPIO0</text>
+      <text x="548" y="468" text-anchor="middle" font-size="12" fill="#fca5a5">EN</text>
+
+      <!-- провода ESP32 → MPU -->
+      <line x1="610" y1="246" x2="700" y2="246" stroke="#f87171" stroke-width="2.5"/>
+      <line x1="610" y1="274" x2="700" y2="274" stroke="#94a3b8" stroke-width="2.5"/>
+      <line x1="610" y1="310" x2="700" y2="310" stroke="#4ade80" stroke-width="2.5"/>
+      <line x1="610" y1="338" x2="700" y2="338" stroke="#4ade80" stroke-width="2.5"/>
+      <line x1="610" y1="430" x2="700" y2="430" stroke="#6ee7b7" stroke-width="2.2" stroke-dasharray="6 5"/>
+      <rect x="606" y="214" width="98" height="20" rx="10" fill="#0b1220" stroke="#1e2d4d"/>
+      <text x="655" y="228.5" text-anchor="middle" font-size="11" font-weight="700" fill="#86efac">I2C · 400 кГц</text>
+
+      <!-- ---------- GY-521 MPU-6050 ---------- -->
+      <rect x="700" y="170" width="232" height="310" rx="14" fill="#101a30" stroke="#4ade80" stroke-width="2"/>
+      <text x="816" y="198" text-anchor="middle" font-size="15" font-weight="700" fill="#e8eefb">GY-521 · MPU-6050</text>
+      <text x="816" y="216" text-anchor="middle" font-size="11" fill="#8da2c4">акселерометр + гироскоп</text>
+      <text x="714" y="250" font-size="12.5" fill="#fca5a5">VCC</text>
+      <text x="714" y="278" font-size="12.5" fill="#cbd5e1">GND</text>
+      <text x="714" y="314" font-size="12.5" fill="#e8eefb">SDA</text>
+      <text x="714" y="342" font-size="12.5" fill="#e8eefb">SCL</text>
+      <text x="714" y="384" font-size="12.5" fill="#cbd5e1">AD0 → GND</text>
+      <text x="714" y="434" font-size="12.5" fill="#a7f3d0">INT</text>
+      <text x="816" y="472" text-anchor="middle" font-size="10.5" fill="#64748b">WHO_AM_I = 0x74 (клон) — тоже OK</text>
+      <circle cx="700" cy="246" r="3.2" fill="#f87171"/>
+      <circle cx="700" cy="274" r="3.2" fill="#94a3b8"/>
+      <circle cx="700" cy="310" r="3.2" fill="#4ade80"/>
+      <circle cx="700" cy="338" r="3.2" fill="#4ade80"/>
+      <circle cx="700" cy="430" r="3.2" fill="#6ee7b7"/>
+      <!-- земляной символ у AD0 -->
+      <line x1="700" y1="380" x2="680" y2="380" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="680" y1="380" x2="680" y2="386" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="671" y1="386" x2="689" y2="386" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="675" y1="391" x2="685" y2="391" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="678" y1="396" x2="682" y2="396" stroke="#94a3b8" stroke-width="2"/>
+      <text x="714" y="448" text-anchor="start" font-size="10" fill="#64748b">резерв: wake</text>
+
+      <!-- ---------- USB-C ---------- -->
+      <rect x="400" y="30" width="160" height="52" rx="12" fill="#0f1b33" stroke="#f87171" stroke-width="2"/>
+      <text x="480" y="53" text-anchor="middle" font-size="13" font-weight="700" fill="#fecaca">USB-C · 5 В</text>
+      <text x="480" y="71" text-anchor="middle" font-size="10.5" fill="#8da2c4">питание макета</text>
+      <line x1="480" y1="82" x2="480" y2="166" stroke="#f87171" stroke-width="2.5"/>
+      <polygon points="480,170 474,158 486,158" fill="#f87171"/>
+
+      <!-- ---------- Кнопки ---------- -->
+      <line x1="413" y1="480" x2="413" y2="556" stroke="#fbbf24" stroke-width="2.5"/>
+      <line x1="548" y1="480" x2="548" y2="556" stroke="#f87171" stroke-width="2.2"/>
+      <rect x="371" y="556" width="84" height="42" rx="10" fill="#0f1b33" stroke="#fbbf24" stroke-width="2"/>
+      <text x="413" y="582" text-anchor="middle" font-size="13" font-weight="700" fill="#fde68a">BOOT</text>
+      <text x="413" y="619" text-anchor="middle" font-size="11.5" fill="#fbbf24">GPIO0 · калибровка</text>
+      <text x="413" y="635" text-anchor="middle" font-size="10.5" fill="#64748b">нажать в рантайме</text>
+      <rect x="510" y="556" width="76" height="42" rx="10" fill="#1a1220" stroke="#f87171" stroke-width="1.8"/>
+      <text x="548" y="582" text-anchor="middle" font-size="13" font-weight="700" fill="#fca5a5">EN</text>
+      <text x="548" y="619" text-anchor="middle" font-size="11.5" fill="#fca5a5">аппаратный сброс</text>
+      <text x="548" y="635" text-anchor="middle" font-size="10.5" fill="#64748b">не GPIO</text>
+
+      <!-- ---------- План: автономное питание ---------- -->
+      <path d="M706 562 C 670 562 648 520 622 468" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="6 5"/>
+      <polygon points="620,466 628,471 620,476" fill="#475569"/>
+      <rect x="706" y="500" width="232" height="132" rx="12" fill="#0d1730" stroke="#475569" stroke-width="1.6" stroke-dasharray="6 5"/>
+      <text x="822" y="523" text-anchor="middle" font-size="12" font-weight="700" fill="#94a3b8">План: автономное питание</text>
+      <text x="822" y="543" text-anchor="middle" font-size="10.5" fill="#cbd5e1">Li-Po 650 мА·ч + TP4056</text>
+      <text x="822" y="560" text-anchor="middle" font-size="10.5" fill="#fca5a5">R_PROG 3,6–4 кОм — обязательно!</text>
+      <text x="822" y="580" text-anchor="middle" font-size="10.5" fill="#cbd5e1">LDO 3,3 В (предпочт.) или MT3608 → 5 В</text>
+      <text x="822" y="600" text-anchor="middle" font-size="10" fill="#64748b">подробно — docs/Zakolka_shema_i_plan_v2.md, §3</text>
+      <text x="822" y="618" text-anchor="middle" font-size="10" fill="#64748b">пока макет питается от USB</text>
+    </svg>
+
+    <div class="legend">
+      <span><i style="background:#f87171"></i>питание 3,3 В</span>
+      <span><i style="background:#94a3b8"></i>GND</span>
+      <span><i style="background:#38bdf8"></i>SPI (20 МГц)</span>
+      <span><i style="background:#fbbf24"></i>управление / подсветка (PWM)</span>
+      <span><i style="background:#4ade80"></i>I2C (400 кГц)</span>
+      <span><i class="dash"></i>план (ревизия 2)</span>
+    </div>
+  </section>
+
+  <!-- ================= ДЕМО ================= -->
+  <section class="grid2">
+    <div class="card demo">
+      <h2 style="align-self:flex-start"><span class="num">2</span>Что примерно на экране</h2>
+      <div class="screen" id="screen">
+        <canvas id="lcd" width="240" height="240" aria-label="Анимация экрана заколки: белая вода на чёрном фоне"></canvas>
+      </div>
+      <div class="controls">
+        <button class="btn primary" id="btnShake" type="button">💥 Потрясти</button>
+        <button class="btn" id="btnCal" type="button">🎯 Калибровка (BOOT)</button>
+        <label class="toggle"><input type="checkbox" id="chkAuto" checked> Авто-демо</label>
+      </div>
+      <div class="status" id="status">Калибровка: нет (единичный поворот)</div>
+      <div class="msg" id="msg"></div>
+      <div class="log" id="log">n=(0.00, 1.00)  hmax=0.0  drops=0  fps=0</div>
+      <p class="hint">
+        Веди мышью или пальцем по экрану — это «наклон» заколки (центр — экран плашмя, мёртвая зона <code>0.25 g</code>).
+        <code>Пробел</code> — тряска. Кнопка <b>BOOT</b> фиксирует текущее положение как «вода снизу» и «сохраняет» его в NVS (в демо — <code>localStorage</code>).
+      </p>
+      <button class="btn" id="btnForget" type="button" style="font-size:12px;padding:6px 10px;margin-top:10px;opacity:.8">Забыть калибровку</button>
+    </div>
+
+    <div class="side">
+      <div class="card mini">
+        <h3>🌊 Вода v2</h3>
+        <p>Пиксель — вода, если глубина <code>s &gt; h(t)</code> вдоль прямой, наклонённой по гравитации. Направление «вниз» догоняет акселерометр пружиной с демпфером (<code>K=60, C=5</code>, мёртвая зона <code>0.25 g</code>) — вода отстаёт и «бултыхается».</p>
+        <p>Вдоль поверхности бежит 1D-волна: 128 точек, <code>c²=0.25</code>, затухание <code>0.995</code> за шаг 5 мс, амплитуда ±24 px, среднее вычитается (объём не уплывает). Возбуждается поворотом <code>n</code> и рывками ускорения.</p>
+      </div>
+      <div class="card mini">
+        <h3>💧 Капельки от тряски</h3>
+        <p>Рывок быстрее <code>18 g/s</code> выбрасывает залп до 6 капель (всего до 24): они летят по параболе в «гравитации экрана» (<code>420 px/s²</code> на 1 g), затем падают обратно, гибнут и оставляют воронку-всплеск в волновом поле.</p>
+        <p>Рендер — маленькие окна поверх воды через пул DMA-буферов; в логе видно <code>drops=N</code>.</p>
+      </div>
+      <div class="card mini">
+        <h3>🎯 Калибровка кнопкой BOOT</h3>
+        <p><b>EN</b> — аппаратный сброс (не читается как кнопка), поэтому используется <b>BOOT</b> (<code>GPIO0</code>). Нажатие &gt;40 мс фиксирует текущую проекцию гравитации как «низ экрана»: поворот <code>delta = 90° − atan2(ay, ax)</code> сохраняется в NVS и применяется к акселерометру до воды и капелек.</p>
+        <p>Если экран почти плашмя (<code>|проекция| &lt; 0.3 g</code>) — отказ (два коротких мигания подсветки), при успехе — одно длинное.</p>
+      </div>
+      <div class="card mini">
+        <h3>🖥 Рендер и дисплей</h3>
+        <p>GC9A01 240×240, SPI 20 МГц, монохром: вода белая, пустота чёрная. «Грязная полоса» перерисовывается только вокруг изменившихся строк/столбцов — в покое 50–90 FPS; полный кадр ~20 FPS (потолок SPI).</p>
+        <p>После старта — самотест 5 шагов (~5 с), затем сразу вода.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    Демо повторяет физику прошивки (<a href="../main/water_main.c">main/water_main.c</a>,
+    <a href="../components/water/zk_water.c">zk_water.c</a>,
+    <a href="../components/water/zk_drops.c">zk_drops.c</a>,
+    <a href="../components/cal/zk_cal.c">zk_cal.c</a>).
+    Реальная заколка: ESP32 DevKit + GC9A01 + GY-521 MPU-6050.
+  </footer>
+</main>
+
+<script>
+(() => {
+'use strict';
+
+/* ======================= Константы прошивки ======================= */
+const SIZE = 240, C0 = 119;
+const WAVE_N = 128, WAVE_TMAX = 170, WAVE_HMAX = 24;
+const SPRING_K = 60, SPRING_C = 5, SUBSTEP_S = 0.005, DEADZONE_G = 0.25;
+const WAVE_C2 = 0.25, WAVE_DAMP = 0.995, SLOSH_GAIN = 0.35;
+const JERK_TH_G = 0.12, JERK_AMP = 8.0;
+
+const G_PX = 420, SHAKE_RATE = 18, COOLDOWN_S = 0.12, MAX_PER_EVENT = 6;
+const LIFE_S = 2.0, R_MIN = 1.0, R_MAX = 2.5, DROP_SUBSTEP = 0.02, DROP_MAX = 24;
+const SHAKE_DUR = 0.6, NVS_KEY = 'zakolka_cal_v1';
+
+/* ======================= Детерминированный ГПСЧ ======================= */
+function lcg(state) {
+  state.rng = (Math.imul(state.rng, 1664525) + 1013904223) >>> 0;
+  return state.rng;
+}
+
+/* ======================= Вода v2 (порт zk_water.c) ======================= */
+function makeWater() {
+  return {
+    nx: 0, ny: 1, vx: 0, vy: 0,
+    tx: 0, ty: 1,
+    h: new Float32Array(WAVE_N), h_prev: new Float32Array(WAVE_N),
+    hmax: 0, jerk: 0, ptx: 0, pty: 1, rng: 0x1234ABCD
+  };
+}
+const waveT = i => (i * (2 * WAVE_TMAX)) / (WAVE_N - 1) - WAVE_TMAX;
+const s_hs = new Int16Array(2 * WAVE_TMAX + 1);  /* таблица поверхности, как в main */
+
+function splash(w, idx, amp) {
+  if (idx < 1) idx = 1;
+  if (idx > WAVE_N - 2) idx = WAVE_N - 2;
+  w.h[idx] -= amp; w.h[idx - 1] -= amp * 0.5; w.h[idx + 1] -= amp * 0.5;
+}
+
+function stepWater(w, tx, ty, dt) {
+  const m = Math.hypot(tx, ty);
+  if (m >= DEADZONE_G) { w.tx = tx; w.ty = ty; }
+
+  const jerk = Math.abs(w.tx - w.ptx) + Math.abs(w.ty - w.pty);
+  w.jerk = jerk; w.ptx = w.tx; w.pty = w.ty;
+  if (jerk > JERK_TH_G) {
+    let amp = jerk * JERK_AMP;
+    if (amp > WAVE_HMAX) amp = WAVE_HMAX;
+    for (let k = 0; k < 3; k++) splash(w, (lcg(w) >>> 16) % WAVE_N, amp);
+  }
+
+  let rem = dt;
+  while (rem > 1e-6) {
+    const h = rem < SUBSTEP_S ? rem : SUBSTEP_S;
+    const onx = w.nx, ony = w.ny;
+    const accx = SPRING_K * (w.tx - w.nx) - SPRING_C * w.vx;
+    const accy = SPRING_K * (w.ty - w.ny) - SPRING_C * w.vy;
+    w.vx += accx * h; w.vy += accy * h;
+    w.nx += w.vx * h; w.ny += w.vy * h;
+    const len = Math.hypot(w.nx, w.ny);
+    if (len > 1e-6) { w.nx /= len; w.ny /= len; }
+
+    const dtheta = onx * w.ny - ony * w.nx;
+    const slosh = SLOSH_GAIN * dtheta * (h / SUBSTEP_S);
+
+    let left = w.h[0], sum = 0;
+    for (let i = 0; i < WAVE_N; i++) {
+      const cur = w.h[i];
+      const right = (i < WAVE_N - 1) ? w.h[i + 1] : cur;
+      const lap = left + right - 2 * cur;
+      let nh = cur + WAVE_DAMP * (cur - w.h_prev[i]) + WAVE_C2 * lap + slosh * waveT(i);
+      if (nh > WAVE_HMAX) nh = WAVE_HMAX;
+      else if (nh < -WAVE_HMAX) nh = -WAVE_HMAX;
+      w.h_prev[i] = cur; w.h[i] = nh; sum += nh; left = cur;
+    }
+    const mean = sum / WAVE_N;
+    let hmax = 0;
+    for (let i = 0; i < WAVE_N; i++) {
+      w.h[i] -= mean; w.h_prev[i] -= mean;
+      const a = Math.abs(w.h[i]);
+      if (a > hmax) hmax = a;
+    }
+    w.hmax = hmax;
+    rem -= h;
+  }
+}
+
+/* Таблица h(t) с пиксельным шагом — как build_surface() в water_main.c */
+function buildSurface(w) {
+  for (let k = 0; k <= 2 * WAVE_TMAX; k++) {
+    const u = Math.floor(k * (WAVE_N - 1) * 256 / (2 * WAVE_TMAX));
+    let i = u >> 8;
+    if (i > WAVE_N - 2) i = WAVE_N - 2;
+    const frac = u & 255;
+    const hv = w.h[i] + (w.h[i + 1] - w.h[i]) * frac / 256;
+    s_hs[k] = Math.round(hv);
+  }
+}
+
+/* ======================= Капельки (порт zk_drops.c) ======================= */
+function makeDrops() {
+  const d = [];
+  for (let i = 0; i < DROP_MAX; i++) d.push({ used: false, x: 0, y: 0, vx: 0, vy: 0, r: 1, life: 0 });
+  return { d, rng: 0xC0FFEE, cool: 0 };
+}
+const rand01 = s => { lcg(s); return (s.rng >>> 8) / 16777216; };
+
+function waveH(w, t) {
+  let u = (t + WAVE_TMAX) * (WAVE_N - 1) / (2 * WAVE_TMAX);
+  if (u < 0) u = 0;
+  if (u > WAVE_N - 1) u = WAVE_N - 1;
+  let i = u | 0;
+  if (i > WAVE_N - 2) i = WAVE_N - 2;
+  const f = u - i;
+  return w.h[i] + (w.h[i + 1] - w.h[i]) * f;
+}
+
+function spawnDrops(s, w, rate) {
+  let n = 2 + Math.floor(rate / 12);
+  if (n > MAX_PER_EVENT) n = MAX_PER_EVENT;
+  for (let k = 0; k < n; k++) {
+    let slot = -1;
+    for (let i = 0; i < DROP_MAX; i++) if (!s.d[i].used) { slot = i; break; }
+    if (slot < 0) return;
+
+    const t = (rand01(s) * 2 - 1) * 110;
+    const hh = waveH(w, t);
+    const x = 119 + hh * w.nx - t * w.ny;
+    const y = 119 + hh * w.ny + t * w.nx;
+    if (x < 4 || x > 236 || y < 4 || y > 236) continue;
+
+    let speed = 120 + Math.min(rate, 60) * 2.5;
+    speed *= 0.7 + rand01(s) * 0.6;
+    const tang = (rand01(s) * 2 - 1) * 60;
+
+    const d = s.d[slot];
+    d.x = x; d.y = y;
+    d.vx = -w.nx * speed - w.ny * tang;
+    d.vy = -w.ny * speed + w.nx * tang;
+    d.r = R_MIN + rand01(s) * (R_MAX - R_MIN);
+    d.life = LIFE_S * (0.6 + rand01(s) * 0.4);
+    d.used = true;
+  }
+}
+
+function dent(w, t, impact) {
+  const u = (t + WAVE_TMAX) * (WAVE_N - 1) / (2 * WAVE_TMAX);
+  let i = Math.trunc(u + 0.5);
+  if (i < 1) i = 1;
+  if (i > WAVE_N - 2) i = WAVE_N - 2;
+  let amp = 2 + impact * 0.012;
+  if (amp > 6) amp = 6;
+  w.h[i] += amp; w.h[i - 1] += amp * 0.5; w.h[i + 1] += amp * 0.5;
+  if (w.h[i] > w.hmax) w.hmax = w.h[i];
+}
+
+function stepDrops(s, w, ax, ay, dt) {
+  if (s.cool > 0) s.cool -= dt;
+  const rate = dt > 1e-4 ? w.jerk / dt : 0;
+  if (rate > SHAKE_RATE && s.cool <= 0) { spawnDrops(s, w, rate); s.cool = COOLDOWN_S; }
+
+  const gx = ax * G_PX, gy = ay * G_PX;
+  for (const d of s.d) {
+    if (!d.used) continue;
+    let rem = dt;
+    while (rem > 1e-6 && d.used) {
+      const h = rem < DROP_SUBSTEP ? rem : DROP_SUBSTEP;
+      d.vx += gx * h; d.vy += gy * h;
+      d.x += d.vx * h; d.y += d.vy * h;
+      d.life -= h;
+      rem -= h;
+
+      const rx = d.x - 119, ry = d.y - 119;
+      const sv = rx * w.nx + ry * w.ny;
+      const tv = -rx * w.ny + ry * w.nx;
+      if (sv > waveH(w, tv)) {
+        const impact = d.vx * w.nx + d.vy * w.ny;
+        if (impact > 0) dent(w, tv, impact);
+        d.used = false;
+      } else if (d.life <= 0 || d.x < -12 || d.x > 252 || d.y < -12 || d.y > 252) {
+        d.used = false;
+      }
+    }
+  }
+}
+
+/* ======================= Рендер (монохром) ======================= */
+const lcd = document.getElementById('lcd');
+const ctx = lcd.getContext('2d');
+const img = ctx.createImageData(SIZE, SIZE);
+const pix = img.data;
+const R2 = 119 * 119;
+
+function render(w, drops) {
+  const nx_i = (w.nx * 256) | 0;   /* как в прошивке: 8.8 fixed point */
+  const ny_i = (w.ny * 256) | 0;
+  let o = 0;
+  for (let py = 0; py < SIZE; py++) {
+    const dy = py - C0;
+    const s_row = dy * ny_i;
+    const t_row = dy * nx_i;
+    for (let px = 0; px < SIZE; px++) {
+      const dx = px - C0;
+      let on = false;
+      if (dx * dx + dy * dy <= R2) {
+        const s = ((dx * nx_i + s_row) >> 8);
+        let ti = ((-(dx * ny_i) + t_row) >> 8) + WAVE_TMAX;
+        if (ti < 0) ti = 0; else if (ti > 2 * WAVE_TMAX) ti = 2 * WAVE_TMAX;
+        on = s > s_hs[ti];
+      }
+      const v = on ? 255 : 0;
+      pix[o] = v; pix[o + 1] = v; pix[o + 2] = v; pix[o + 3] = 255;
+      o += 4;
+    }
+  }
+  /* живые капельки — белые кружки поверх */
+  for (const d of drops.d) {
+    if (!d.used) continue;
+    const r = d.r, r2 = r * r;
+    const x0 = Math.max(0, Math.floor(d.x - r - 1)), x1 = Math.min(SIZE - 1, Math.ceil(d.x + r + 1));
+    const y0 = Math.max(0, Math.floor(d.y - r - 1)), y1 = Math.min(SIZE - 1, Math.ceil(d.y + r + 1));
+    for (let py = y0; py <= y1; py++) {
+      const ddy = py + 0.5 - d.y;
+      const dyc = py - C0;
+      for (let px = x0; px <= x1; px++) {
+        const ddx = px + 0.5 - d.x;
+        if (ddx * ddx + ddy * ddy > r2) continue;
+        const dxc = px - C0;
+        if (dxc * dxc + dyc * dyc > R2) continue;
+        const k = (py * SIZE + px) * 4;
+        pix[k] = 255; pix[k + 1] = 255; pix[k + 2] = 255; pix[k + 3] = 255;
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+/* ======================= Калибровка (порт zk_cal.c) ======================= */
+const cal = { c: 1, s: 0, set: false };
+function calSave() {
+  try { localStorage.setItem(NVS_KEY, JSON.stringify({ c: cal.c, s: cal.s })); return true; } catch (e) { return false; }
+}
+function calLoad() {
+  try {
+    const raw = localStorage.getItem(NVS_KEY);
+    if (raw) {
+      const b = JSON.parse(raw);
+      if (typeof b.c === 'number' && typeof b.s === 'number') {
+        cal.c = b.c; cal.s = b.s; cal.set = true;
+      }
+    }
+  } catch (e) {}
+}
+function calAngleDeg() { return Math.atan2(cal.s, cal.c) * 180 / Math.PI; }
+function calApply(ax, ay) {
+  return { x: ax * cal.c - ay * cal.s, y: ax * cal.s + ay * cal.c };
+}
+function calCapture(rawX, rawY) {
+  const mag = Math.hypot(rawX, rawY);
+  if (mag < 0.3) return { ok: false, mag };
+  const delta = Math.PI / 2 - Math.atan2(rawY, rawX);
+  cal.c = Math.cos(delta); cal.s = Math.sin(delta); cal.set = true;
+  const saved = calSave();
+  return { ok: true, deg: delta * 180 / Math.PI, mag, saved };
+}
+
+/* ======================= Состояние и управление ======================= */
+const w = makeWater();
+const drops = makeDrops();
+
+const screenEl = document.getElementById('screen');
+const btnShake = document.getElementById('btnShake');
+const btnCal = document.getElementById('btnCal');
+const btnForget = document.getElementById('btnForget');
+const chkAuto = document.getElementById('chkAuto');
+const statusEl = document.getElementById('status');
+const msgEl = document.getElementById('msg');
+const logEl = document.getElementById('log');
+
+let auto = true;
+let manualRaw = { x: 0, y: 1 };
+let lastBase = { x: 0, y: 1 };
+let lastRaw = { x: 0, y: 1 };
+let simTime = 0;
+let shakeT = 0;
+let nextAutoShake = 2.2;
+let dragging = false;
+
+function triggerShake() { shakeT = SHAKE_DUR; }
+
+function getBase(t) {
+  if (auto) {
+    const ang = Math.PI / 2 + 0.8 * Math.sin(t * 0.6);
+    const m = 0.9;
+    return { x: m * Math.cos(ang), y: m * Math.sin(ang) };
+  }
+  return { x: manualRaw.x, y: manualRaw.y };
+}
+
+function getRaw(t) {
+  const b = getBase(t);
+  lastBase = { x: b.x, y: b.y };
+  let x = b.x, y = b.y;
+  if (shakeT > 0) {
+    const amp = 1.8 * (shakeT / SHAKE_DUR);
+    const ph = shakeT * Math.PI * 2 * 9.5;
+    x += amp * Math.sin(ph);
+    y += amp * Math.cos(ph * 1.37 + 0.7);
+  }
+  return { x, y };
+}
+
+function blink(ok) {
+  screenEl.classList.remove('blink-ok', 'blink-fail');
+  void screenEl.offsetWidth;
+  screenEl.classList.add(ok ? 'blink-ok' : 'blink-fail');
+}
+screenEl.addEventListener('animationend', () => screenEl.classList.remove('blink-ok', 'blink-fail'));
+
+function updateCalStatus() {
+  statusEl.textContent = cal.set
+    ? `Калибровка (NVS): поворот ${calAngleDeg().toFixed(1)}°`
+    : 'Калибровка: нет (единичный поворот)';
+}
+
+btnShake.addEventListener('click', () => { triggerShake(); });
+btnCal.addEventListener('click', () => {
+  const res = calCapture(lastRaw.x, lastRaw.y);
+  if (res.ok) {
+    blink(true);
+    msgEl.className = 'msg ok';
+    msgEl.textContent = `✓ Положение зафиксировано (поворот ${res.deg.toFixed(1)}°) · ` +
+      (res.saved ? 'сохранено в NVS' : 'только в памяти (localStorage недоступен)');
+  } else {
+    blink(false);
+    msgEl.className = 'msg err';
+    msgEl.textContent = `✗ Экран плашмя (${res.mag.toFixed(2)} g < 0.30 g) — наклоните экран и повторите`;
+  }
+  updateCalStatus();
+});
+btnForget.addEventListener('click', () => {
+  cal.c = 1; cal.s = 0; cal.set = false;
+  try { localStorage.removeItem(NVS_KEY); } catch (e) {}
+  msgEl.className = 'msg';
+  msgEl.textContent = 'Калибровка забыта (в демо — удалено из localStorage)';
+  updateCalStatus();
+});
+
+chkAuto.addEventListener('change', () => {
+  auto = chkAuto.checked;
+  if (!auto) manualRaw = { x: lastBase.x, y: lastBase.y };
+});
+
+function setManualFromEvent(e) {
+  const r = lcd.getBoundingClientRect();
+  const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
+  const ny = ((e.clientY - r.top) / r.height) * 2 - 1;
+  let x = nx * 1.25, y = ny * 1.25;
+  const m = Math.hypot(x, y);
+  if (m > 1.25) { x *= 1.25 / m; y *= 1.25 / m; }
+  manualRaw = { x, y };
+  if (auto) { auto = false; chkAuto.checked = false; }
+  msgEl.textContent = '';
+}
+lcd.addEventListener('pointerdown', e => {
+  dragging = true;
+  try { lcd.setPointerCapture(e.pointerId); } catch (err) {}
+  setManualFromEvent(e);
+  e.preventDefault();
+});
+lcd.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse' || dragging) setManualFromEvent(e);
+});
+lcd.addEventListener('pointerup', () => { dragging = false; });
+lcd.addEventListener('pointercancel', () => { dragging = false; });
+
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space' && !/INPUT|BUTTON|TEXTAREA/.test(document.activeElement.tagName)) {
+    e.preventDefault();
+    triggerShake();
+    btnShake.blur();
+  }
+});
+
+/* ======================= Главный цикл ======================= */
+let lastMs = performance.now();
+let fpsFrames = 0, fpsT0 = lastMs, logT0 = lastMs, fps = 0;
+
+function activeDrops() {
+  let n = 0;
+  for (const d of drops.d) if (d.used) n++;
+  return n;
+}
+
+function updateLog(now) {
+  fpsFrames++;
+  if (now - fpsT0 >= 1000) {
+    fps = fpsFrames * 1000 / (now - fpsT0);
+    fpsFrames = 0; fpsT0 = now;
+  }
+  if (now - logT0 >= 250) {
+    logT0 = now;
+    logEl.textContent =
+      `n=(${w.nx.toFixed(2)}, ${w.ny.toFixed(2)})  hmax=${w.hmax.toFixed(1)}  drops=${activeDrops()}  fps=${Math.round(fps)}`;
+  }
+}
+
+function frame(ms) {
+  let dt = (ms - lastMs) / 1000;
+  lastMs = ms;
+  if (!isFinite(dt) || dt <= 0) dt = 0.016;
+  if (dt > 0.05) dt = 0.05;
+  simTime += dt;
+
+  if (shakeT > 0) shakeT = Math.max(0, shakeT - dt);
+  if (auto && simTime >= nextAutoShake) {
+    triggerShake();
+    nextAutoShake = simTime + 4.6;
+  }
+
+  const raw = getRaw(simTime);
+  lastRaw = raw;
+  const app = calApply(raw.x, raw.y);
+
+  stepWater(w, app.x, app.y, dt);
+  stepDrops(drops, w, app.x, app.y, dt);
+  buildSurface(w);
+  render(w, drops);
+  updateLog(ms);
+
+  requestAnimationFrame(frame);
+}
+
+/* ======================= Старт ======================= */
+calLoad();
+updateCalStatus();
+buildSurface(w);
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -87,6 +87,7 @@ EN — аппаратный сброс, как кнопку читать нел�
 
 ```
 D:\Zakolka
+├── README.md                   # описание проекта для GitHub (для людей)
 ├── CMakeLists.txt              # project(zakolka)
 ├── flash.ps1                   # сборка+прошивка (IDF v5.5.7!), аргумент: COM-порт
 ├── main/water_main.c           # цикл, рендер, самотест, «грязная полоса»
@@ -96,6 +97,7 @@ D:\Zakolka
 ├── components/water/           # zk_water: пружина/волны, zk_drops: капельки
 ├── components/cal/             # zk_cal: калибровка ориентации, поворот в NVS
 ├── docs/                       # документация, АКТУАЛЬНАЯ — ревизия 2:
+│   ├── demo.html               # интерактивное демо: схема + анимация экрана (JS-порт физики)
 │   ├── Zakolka_shema_i_plan_v2.md      # читать её, не старые версии
 │   └── Zakolka_dokumentaciya_v2.html
 ├── Список компонентов.md       # железный парк пользователя
